@@ -30,7 +30,7 @@ dependencies = [
     "numpy",
     "statsmodels",
     "dask",
-    "monet-stats @ git+https://github.com/noaa-oar-arl/monet-stats@30a6b6fb816436778245cff2ad076729b46090dd",
+    "monet-stats @ git+https://github.com/noaa-oar-arl/monet-stats@19694ce7845fe8947047381500f8c0363a598760",
     "flox",
 ]
 
