@@ -1,8 +1,0 @@
-# Research and decisions
-
-- Existing `paired_block_bootstrap` in monet-stats produces percentile bounds from overlapping blocks and shared triplet resampling; reuse it rather than create an independent statistical implementation. Built-in scores are MB, MAE, MSE, RMSE, plus callable metrics.
-- Existing scorecard supports one parent per axis and Boolean `sig_col`. Lists of path fields generalize this while legacy string arguments retain their behavior.
-- Define improvement using loss: lower score, negated higher score, or absolute distance from a specified target. The difference is forecast loss minus control loss. Recompute the loss for each resample. This avoids inferring bias quality from signed bias difference.
-- A two-sided percentile interval excluding zero indicates significance at its stated confidence level; touching zero is non-significant. This is not a p-value and does not reproduce METviewer EMC/NCAR results. See https://metplus.readthedocs.io/projects/metviewer/en/latest/Users_Guide/scorecard.html.
-- Proposed conservative availability threshold is at least two common valid cases and two distinct nonempty valid resamples, with all requested bootstrap estimates finite. This is an algorithmic minimum, not evidence that a sample is scientifically adequate. Identical-model zero intervals remain valid when these criteria are met. Expose configurable minimum count; document block selection and dependence assumptions. Scientific calibration and practical sample thresholds remain a risk.
-- Alternatives considered: use precomputed flags only (insufficient end-to-end workflow); compute significance inside plotting (violates repository responsibility); compute intervals on raw bias then infer target direction (incorrect for target metrics).
