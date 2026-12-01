@@ -1,13 +1,13 @@
 """Generate a dense scorecard in the METviewer R renderer's visual style."""
+
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import xarray as xr
-
-from monet_plots.plots.scorecard import ScorecardPlot
 from monet_stats.uncertainty import paired_block_bootstrap
 
+from monet_plots.plots.scorecard import ScorecardPlot
 
 PRESSURE_LEVELS = ["P10", "P20", "P50", "P100", "P200", "P500", "P700", "P850", "P1000"]
 REGIONS = ["N. American", "N. Hemisphere", "S. Hemisphere", "Tropics"]
@@ -17,24 +17,44 @@ N_BOOT = 2000
 CONFIDENCE_LEVEL = 0.95
 
 ROW_GROUPS = [
-    ("Anom Corr", "correlation", "higher", {
-        "Heights": ["P250", "P500", "P700", "P1000"],
-        "Vector Wind": ["P250", "P500", "P850"],
-        "Temp": ["P250", "P500", "P850"],
-        "MSLP": ["MSL"],
-    }),
-    ("RMSE", "RMSE", "lower", {
-        "Heights": PRESSURE_LEVELS,
-        "Temp": PRESSURE_LEVELS,
-    }),
-    ("VL1L2_RMSE", "RMSE", "lower", {
-        "Vector Wind": PRESSURE_LEVELS,
-    }),
-    ("Bias", "MB", "target", {
-        "Heights": PRESSURE_LEVELS,
-        "Wind Speed": PRESSURE_LEVELS,
-        "Temp": PRESSURE_LEVELS,
-    }),
+    (
+        "Anom Corr",
+        "correlation",
+        "higher",
+        {
+            "Heights": ["P250", "P500", "P700", "P1000"],
+            "Vector Wind": ["P250", "P500", "P850"],
+            "Temp": ["P250", "P500", "P850"],
+            "MSLP": ["MSL"],
+        },
+    ),
+    (
+        "RMSE",
+        "RMSE",
+        "lower",
+        {
+            "Heights": PRESSURE_LEVELS,
+            "Temp": PRESSURE_LEVELS,
+        },
+    ),
+    (
+        "VL1L2_RMSE",
+        "RMSE",
+        "lower",
+        {
+            "Vector Wind": PRESSURE_LEVELS,
+        },
+    ),
+    (
+        "Bias",
+        "MB",
+        "target",
+        {
+            "Heights": PRESSURE_LEVELS,
+            "Wind Speed": PRESSURE_LEVELS,
+            "Temp": PRESSURE_LEVELS,
+        },
+    ),
 ]
 
 
@@ -49,13 +69,15 @@ def _cell_metadata():
             for level in levels:
                 for region in REGIONS:
                     for lead in LEADS:
-                        records.append({
-                            "metric": statistic,
-                            "variable": variable,
-                            "level": level,
-                            "region": region,
-                            "lead": lead,
-                        })
+                        records.append(
+                            {
+                                "metric": statistic,
+                                "variable": variable,
+                                "level": level,
+                                "region": region,
+                                "lead": lead,
+                            }
+                        )
     return pd.DataFrame(records)
 
 
@@ -71,7 +93,11 @@ def make_table(seed=42):
     control_bias = 0.48
 
     for statistic, metric, direction, variables in ROW_GROUPS:
-        count = sum(len(levels) for levels in variables.values()) * len(REGIONS) * len(LEADS)
+        count = (
+            sum(len(levels) for levels in variables.values())
+            * len(REGIONS)
+            * len(LEADS)
+        )
         group_meta = metadata.iloc[start : start + count].reset_index(drop=True)
         start += count
         n_time = 48
@@ -86,15 +112,23 @@ def make_table(seed=42):
             obs = observations[cell_index]
             if statistic == "Anom Corr":
                 control[cell_index] = 0.72 * obs + rng.normal(0, 0.75, n_time)
-                forecast[cell_index] = region_correlation[region_index] * obs + rng.normal(0, 0.72, n_time)
+                forecast[cell_index] = region_correlation[
+                    region_index
+                ] * obs + rng.normal(0, 0.72, n_time)
             elif direction == "target":
                 control[cell_index] = obs + control_bias + rng.normal(0, 0.35, n_time)
-                forecast[cell_index] = obs + region_forecast_bias[region_index] * lead_factor + rng.normal(0, 0.35, n_time)
+                forecast[cell_index] = (
+                    obs
+                    + region_forecast_bias[region_index] * lead_factor
+                    + rng.normal(0, 0.35, n_time)
+                )
             else:
                 control_error = rng.normal(0, 0.8, n_time)
                 control[cell_index] = obs + control_error
                 ratio = max(0.35, region_noise_ratios[region_index] * lead_factor)
-                forecast[cell_index] = obs + ratio * control_error + rng.normal(0, 0.16, n_time)
+                forecast[cell_index] = (
+                    obs + ratio * control_error + rng.normal(0, 0.16, n_time)
+                )
 
         # One finite score with one common pair is explicitly unavailable.
         unavailable = (
@@ -158,8 +192,7 @@ def make_table(seed=42):
         for row in frame.itertuples(index=False)
     ]
     frame["_column_order"] = [
-        column_order[(row.region, row.lead)]
-        for row in frame.itertuples(index=False)
+        column_order[(row.region, row.lead)] for row in frame.itertuples(index=False)
     ]
     return (
         frame.loc[~missing_cell]
@@ -174,12 +207,14 @@ def render(output=Path("scorecard-output")):
     frame = make_table()
     display_frame = frame.assign(
         row_detail=frame["variable"].astype(str) + " / " + frame["level"].astype(str),
-        hemisphere=frame["region"].map({
-            "N. American": "Northern Hemisphere",
-            "N. Hemisphere": "Northern Hemisphere",
-            "S. Hemisphere": "Southern Hemisphere",
-            "Tropics": "Tropics",
-        }),
+        hemisphere=frame["region"].map(
+            {
+                "N. American": "Northern Hemisphere",
+                "N. Hemisphere": "Northern Hemisphere",
+                "S. Hemisphere": "Southern Hemisphere",
+                "Tropics": "Tropics",
+            }
+        ),
     )
     variants = [
         # Two-level rows (metric → variable/level) and two-level columns (region → lead).
@@ -187,7 +222,12 @@ def render(output=Path("scorecard-output")):
         # Reference shape: three row levels and two column levels.
         ("hierarchical-scorecard", "level", ["metric", "variable"], ["region"]),
         # Add a geographic parent above region for a third column level.
-        ("hierarchy-three-column-levels", "level", ["metric", "variable"], ["hemisphere", "region"]),
+        (
+            "hierarchy-three-column-levels",
+            "level",
+            ["metric", "variable"],
+            ["hemisphere", "region"],
+        ),
     ]
     for name, y_column, row_groups, col_groups in variants:
         fig = ScorecardPlot(figsize=(9, 12), layout="constrained")

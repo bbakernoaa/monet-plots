@@ -180,76 +180,165 @@ def test_scorecard_masks_cells_before_selecting_scale_and_annotations(clear_figu
 
 
 def test_nested_scorecard_repeated_children_and_sparse_cells(clear_figures):
-    frame = pd.DataFrame({
-        'metric': ['Bias', 'Bias', 'RMSE'], 'variable': ['Temp', 'Wind', 'Temp'],
-        'level': ['500', '500', '500'], 'region': ['East', 'West', 'East'],
-        'lead': ['D1', 'D1', 'D2'], 'value': [1., 2., 3.],
-    })
+    frame = pd.DataFrame(
+        {
+            "metric": ["Bias", "Bias", "RMSE"],
+            "variable": ["Temp", "Wind", "Temp"],
+            "level": ["500", "500", "500"],
+            "region": ["East", "West", "East"],
+            "lead": ["D1", "D1", "D2"],
+            "value": [1.0, 2.0, 3.0],
+        }
+    )
     plot = ScorecardPlot()
-    plot.plot(frame, 'lead', 'level', 'value', row_groups=['metric', 'variable'], col_groups=['region'])
+    plot.plot(
+        frame,
+        "lead",
+        "level",
+        "value",
+        row_groups=["metric", "variable"],
+        col_groups=["region"],
+    )
     assert plot.ax.collections[0].get_array().shape == (3, 3)
-    assert [x.get_text() for x in plot.ax.get_yticklabels()] == ['500', '500', '500']
+    assert [x.get_text() for x in plot.ax.get_yticklabels()] == ["500", "500", "500"]
 
 
 def test_nested_scorecard_rejects_conflicting_groups(clear_figures, sample_data):
     plot = ScorecardPlot()
-    with pytest.raises(ValueError, match='group'):
-        plot.plot(sample_data, 'x', 'y', 'val', row_group='x', row_groups=['x'])
+    with pytest.raises(ValueError, match="group"):
+        plot.plot(sample_data, "x", "y", "val", row_group="x", row_groups=["x"])
 
 
 def test_nested_scorecard_duplicate_full_keys_rejected(clear_figures):
-    frame = pd.DataFrame({'group': ['A', 'A'], 'row': ['x', 'x'], 'col': ['c', 'c'], 'value': [1., 2.]})
-    with pytest.raises(ValueError, match='duplicate'):
-        ScorecardPlot().plot(frame, 'col', 'row', 'value', row_groups=['group'])
+    frame = pd.DataFrame(
+        {"group": ["A", "A"], "row": ["x", "x"], "col": ["c", "c"], "value": [1.0, 2.0]}
+    )
+    with pytest.raises(ValueError, match="duplicate"):
+        ScorecardPlot().plot(frame, "col", "row", "value", row_groups=["group"])
 
 
 def test_nested_scorecard_respects_first_appearance_within_parent(clear_figures):
-    frame = pd.DataFrame({'group': ['B', 'A', 'B'], 'row': ['y', 'z', 'x'], 'col': ['c', 'c', 'c'], 'value': [1., 2., 3.]})
+    frame = pd.DataFrame(
+        {
+            "group": ["B", "A", "B"],
+            "row": ["y", "z", "x"],
+            "col": ["c", "c", "c"],
+            "value": [1.0, 2.0, 3.0],
+        }
+    )
     plot = ScorecardPlot()
-    plot.plot(frame, 'col', 'row', 'value', row_groups=['group'])
-    assert [label.get_text() for label in plot.ax.get_yticklabels()] == ['y', 'x', 'z']
+    plot.plot(frame, "col", "row", "value", row_groups=["group"])
+    assert [label.get_text() for label in plot.ax.get_yticklabels()] == ["y", "x", "z"]
 
 
 def test_scorecard_comparison_interval_symbols_and_missing(clear_figures):
-    frame = pd.DataFrame({
-        "row": ["improve", "degrade", "same", "missing"], "col": ["x"] * 4,
-        "value": [-1., 1., 0., np.nan], "effect": [-1., 1., 0., np.nan],
-        "low": [-2., .5, -.5, np.nan], "high": [-.5, 2., .5, np.nan],
-        "status": ["available", "available", "available", "unavailable"],
-        "strength": [.92, .995, .0, np.nan],
-    })
+    frame = pd.DataFrame(
+        {
+            "row": ["improve", "degrade", "same", "missing"],
+            "col": ["x"] * 4,
+            "value": [-1.0, 1.0, 0.0, np.nan],
+            "effect": [-1.0, 1.0, 0.0, np.nan],
+            "low": [-2.0, 0.5, -0.5, np.nan],
+            "high": [-0.5, 2.0, 0.5, np.nan],
+            "status": ["available", "available", "available", "unavailable"],
+            "strength": [0.92, 0.995, 0.0, np.nan],
+        }
+    )
     plot = ScorecardPlot()
-    plot.plot(frame, "col", "row", "value", effect_col="effect", lower_col="low", upper_col="high", status_col="status", sig_strength_col="strength")
+    plot.plot(
+        frame,
+        "col",
+        "row",
+        "value",
+        effect_col="effect",
+        lower_col="low",
+        upper_col="high",
+        status_col="status",
+        sig_strength_col="strength",
+    )
     arrows = [t for t in plot.ax.texts if t.get_text() in {"▲", "▼"}]
     assert len(arrows) == 2
     assert arrows[0].get_fontsize() == 5 and arrows[1].get_fontsize() == 9
     assert len(plot.ax.patches) == 1
-    assert "increasing bootstrap support" in " ".join(t.get_text() for t in plot.ax.texts)
-    assert "Gray: not significant / unavailable" in " ".join(t.get_text() for t in plot.ax.texts)
+    assert "increasing bootstrap support" in " ".join(
+        t.get_text() for t in plot.ax.texts
+    )
+    assert "Gray: not significant / unavailable" in " ".join(
+        t.get_text() for t in plot.ax.texts
+    )
 
 
 def test_scorecard_comparison_unavailable_cell_symbol(clear_figures):
-    frame = pd.DataFrame({"row": ["x"], "col": ["a"], "value": [2.], "effect": [np.nan], "lo": [np.nan], "hi": [np.nan], "status": ["unavailable"]})
+    frame = pd.DataFrame(
+        {
+            "row": ["x"],
+            "col": ["a"],
+            "value": [2.0],
+            "effect": [np.nan],
+            "lo": [np.nan],
+            "hi": [np.nan],
+            "status": ["unavailable"],
+        }
+    )
     plot = ScorecardPlot()
-    plot.plot(frame, "col", "row", "value", effect_col="effect", lower_col="lo", upper_col="hi", status_col="status")
+    plot.plot(
+        frame,
+        "col",
+        "row",
+        "value",
+        effect_col="effect",
+        lower_col="lo",
+        upper_col="hi",
+        status_col="status",
+    )
     assert len(plot.ax.patches) == 1
-    assert plot.ax.patches[0].get_facecolor()[:3] == pytest.approx((0.741176, 0.741176, 0.741176), abs=1e-3)
-    frame.loc[0, ["effect", "lo", "hi", "status"]] = [-1., -2., -.5, np.nan]
+    assert plot.ax.patches[0].get_facecolor()[:3] == pytest.approx(
+        (0.741176, 0.741176, 0.741176), abs=1e-3
+    )
+    frame.loc[0, ["effect", "lo", "hi", "status"]] = [-1.0, -2.0, -0.5, np.nan]
     missing_status = ScorecardPlot()
-    missing_status.plot(frame, "col", "row", "value", effect_col="effect", lower_col="lo", upper_col="hi", status_col="status")
+    missing_status.plot(
+        frame,
+        "col",
+        "row",
+        "value",
+        effect_col="effect",
+        lower_col="lo",
+        upper_col="hi",
+        status_col="status",
+    )
     assert [text.get_text() for text in missing_status.ax.texts].count("?") == 1
 
 
-def test_comparison_interval_touching_zero_is_gray_and_unavailable_is_marked(clear_figures):
-    frame = pd.DataFrame({
-        "row": ["touches", "unavailable"], "col": ["x", "x"], "value": [0.2, 0.4],
-        "effect": [0.2, 0.4], "low": [0., np.nan], "high": [0.5, np.nan],
-        "status": ["available", "unavailable"], "strength": [0.4, np.nan],
-    })
+def test_comparison_interval_touching_zero_is_gray_and_unavailable_is_marked(
+    clear_figures,
+):
+    frame = pd.DataFrame(
+        {
+            "row": ["touches", "unavailable"],
+            "col": ["x", "x"],
+            "value": [0.2, 0.4],
+            "effect": [0.2, 0.4],
+            "low": [0.0, np.nan],
+            "high": [0.5, np.nan],
+            "status": ["available", "unavailable"],
+            "strength": [0.4, np.nan],
+        }
+    )
     plot = ScorecardPlot()
-    plot.plot(frame, "col", "row", "value", effect_col="effect", lower_col="low",
-              upper_col="high", status_col="status", sig_strength_col="strength",
-              confidence_level=.95, annot=False)
+    plot.plot(
+        frame,
+        "col",
+        "row",
+        "value",
+        effect_col="effect",
+        lower_col="low",
+        upper_col="high",
+        status_col="status",
+        sig_strength_col="strength",
+        confidence_level=0.95,
+        annot=False,
+    )
     assert not [text for text in plot.ax.texts if text.get_text() in {"▲", "▼"}]
     assert [text.get_text() for text in plot.ax.texts].count("?") == 1
     assert len(plot.ax.patches) == 2
@@ -257,51 +346,97 @@ def test_comparison_interval_touching_zero_is_gray_and_unavailable_is_marked(cle
 
 
 def test_comparison_bounds_order_and_symbol_display_control(clear_figures, tmp_path):
-    frame = pd.DataFrame({
-        "row": ["improve"], "col": ["x"], "value": [-1.], "effect": [-1.],
-        "low": [-2.], "high": [-.5], "status": ["available"], "strength": [.98],
-    })
+    frame = pd.DataFrame(
+        {
+            "row": ["improve"],
+            "col": ["x"],
+            "value": [-1.0],
+            "effect": [-1.0],
+            "low": [-2.0],
+            "high": [-0.5],
+            "status": ["available"],
+            "strength": [0.98],
+        }
+    )
     plot = ScorecardPlot()
-    plot.plot(frame, "col", "row", "value", effect_col="effect", lower_col="low",
-              upper_col="high", status_col="status", sig_strength_col="strength",
-              show_significance=False)
+    plot.plot(
+        frame,
+        "col",
+        "row",
+        "value",
+        effect_col="effect",
+        lower_col="low",
+        upper_col="high",
+        status_col="status",
+        sig_strength_col="strength",
+        show_significance=False,
+    )
     assert not [text for text in plot.ax.texts if text.get_text() in {"▲", "▼", "?"}]
     assert "−1.0" in [text.get_text() for text in plot.ax.texts]
     plot.save(tmp_path / "comparison.png")
     plot.save(tmp_path / "comparison.pdf")
     assert (tmp_path / "comparison.png").is_file()
     assert (tmp_path / "comparison.pdf").is_file()
-    frame.loc[0, "low"], frame.loc[0, "high"] = 1., -1.
+    frame.loc[0, "low"], frame.loc[0, "high"] = 1.0, -1.0
     with pytest.raises(ValueError, match="lower_col"):
-        ScorecardPlot().plot(frame, "col", "row", "value", effect_col="effect",
-                             lower_col="low", upper_col="high", status_col="status")
+        ScorecardPlot().plot(
+            frame,
+            "col",
+            "row",
+            "value",
+            effect_col="effect",
+            lower_col="low",
+            upper_col="high",
+            status_col="status",
+        )
 
 
 @pytest.mark.parametrize("title_text", ["Forecast comparison", ""])
-def test_metviewer_table_style_matches_discrete_significance_tiers(clear_figures, title_text):
+def test_metviewer_table_style_matches_discrete_significance_tiers(
+    clear_figures, title_text
+):
     from matplotlib.colors import to_hex
 
-    frame = pd.DataFrame({
-        "stat": ["RMSE"] * 5,
-        "variable": ["Heights"] * 5,
-        "level": ["P500", "P700", "P850", "P1000", "P10"],
-        "region": ["North"] * 5,
-        "lead": ["Day 1", "Day 3", "Day 1", "Day 3", "Day 1"],
-        "score": [-1., 1., -0.2, 0., 0.],
-        "effect": [-1., 1., -0.2, 0., 0.],
-        "low": [-1.5, .5, -.7, -.4, -.1],
-        "high": [-.5, 1.5, -.01, .4, .1],
-        "status": ["available", "available", "available", "unavailable", "available"],
-        "strength": [.9995, .995, .97, np.nan, .2],
-    })
+    frame = pd.DataFrame(
+        {
+            "stat": ["RMSE"] * 5,
+            "variable": ["Heights"] * 5,
+            "level": ["P500", "P700", "P850", "P1000", "P10"],
+            "region": ["North"] * 5,
+            "lead": ["Day 1", "Day 3", "Day 1", "Day 3", "Day 1"],
+            "score": [-1.0, 1.0, -0.2, 0.0, 0.0],
+            "effect": [-1.0, 1.0, -0.2, 0.0, 0.0],
+            "low": [-1.5, 0.5, -0.7, -0.4, -0.1],
+            "high": [-0.5, 1.5, -0.01, 0.4, 0.1],
+            "status": [
+                "available",
+                "available",
+                "available",
+                "unavailable",
+                "available",
+            ],
+            "strength": [0.9995, 0.995, 0.97, np.nan, 0.2],
+        }
+    )
     plot = ScorecardPlot(style="journal", figsize=(8, 6), layout="constrained")
     plot.plot(
-        frame, "lead", "level", "score", row_groups=["stat", "variable"],
-        col_groups=["region"], effect_col="effect", lower_col="low",
-        upper_col="high", status_col="status", sig_strength_col="strength",
-        confidence_level=.95, metviewer_style=True,
-        title=title_text, subtitle="for Forecast and Control",
-        date_range="2014-05-20 - 2014-07-30", annot=False,
+        frame,
+        "lead",
+        "level",
+        "score",
+        row_groups=["stat", "variable"],
+        col_groups=["region"],
+        effect_col="effect",
+        lower_col="low",
+        upper_col="high",
+        status_col="status",
+        sig_strength_col="strength",
+        confidence_level=0.95,
+        metviewer_style=True,
+        title=title_text,
+        subtitle="for Forecast and Control",
+        date_range="2014-05-20 - 2014-07-30",
+        annot=False,
     )
     texts = [artist.get_text() for artist in plot.ax.texts]
     assert "▲" in texts and "▾" in texts and "?" in texts
@@ -317,8 +452,14 @@ def test_metviewer_table_style_matches_discrete_significance_tiers(clear_figures
     labels = [text.get_text() for text in legend.get_texts()]
     assert len(labels) == 8
     assert set(labels) == {
-        "95% better", "99% better", "99.9% better", "No significant difference",
-        "95% worse", "99% worse", "99.9% worse", "Unavailable (?)",
+        "95% better",
+        "99% better",
+        "99.9% better",
+        "No significant difference",
+        "95% worse",
+        "99% worse",
+        "99.9% worse",
+        "Unavailable (?)",
     }
     assert legend._ncols == 4
     assert legend.get_texts()[0].get_fontsize() >= 8.5
@@ -332,7 +473,9 @@ def test_metviewer_table_style_matches_discrete_significance_tiers(clear_figures
         assert title.get_color() != "#ed3338"
     else:
         assert title_artists == []
-    subtitle_artist = next(text for text in plot.fig.texts if text.get_text() == "for Forecast and Control")
+    subtitle_artist = next(
+        text for text in plot.fig.texts if text.get_text() == "for Forecast and Control"
+    )
     assert subtitle_artist.get_position()[1] == (0.96 if title_text else 0.985)
     assert plot.fig.get_size_inches()[1] >= 11.5
 
@@ -343,31 +486,39 @@ def test_scorecard_comparison_requires_all_columns(clear_figures, sample_data):
 
 
 @pytest.mark.parametrize("row_depth,col_depth", [(0, 0), (1, 0), (0, 1), (3, 3)])
-def test_metviewer_style_supports_arbitrary_group_depths(clear_figures, row_depth, col_depth):
+def test_metviewer_style_supports_arbitrary_group_depths(
+    clear_figures, row_depth, col_depth
+):
     records = []
     for row_index in range(2):
         for col_index in range(2):
             row = {f"row_group_{level}": f"R{row_index}" for level in range(row_depth)}
             col = {f"col_group_{level}": f"C{col_index}" for level in range(col_depth)}
-            records.append({
-                **row,
-                **col,
-                "row": f"row_{row_index}",
-                "column": f"column_{col_index}",
-                "score": float(row_index - col_index),
-                "effect": float(row_index - col_index),
-                "low": float(row_index - col_index - 0.5),
-                "high": float(row_index - col_index + 0.5),
-                "status": "available",
-                "strength": 0.5,
-            })
+            records.append(
+                {
+                    **row,
+                    **col,
+                    "row": f"row_{row_index}",
+                    "column": f"column_{col_index}",
+                    "score": float(row_index - col_index),
+                    "effect": float(row_index - col_index),
+                    "low": float(row_index - col_index - 0.5),
+                    "high": float(row_index - col_index + 0.5),
+                    "status": "available",
+                    "strength": 0.5,
+                }
+            )
     frame = pd.DataFrame(records)
     plot = ScorecardPlot()
     group_kwargs = {}
     if row_depth:
-        group_kwargs["row_groups"] = [f"row_group_{level}" for level in range(row_depth)]
+        group_kwargs["row_groups"] = [
+            f"row_group_{level}" for level in range(row_depth)
+        ]
     if col_depth:
-        group_kwargs["col_groups"] = [f"col_group_{level}" for level in range(col_depth)]
+        group_kwargs["col_groups"] = [
+            f"col_group_{level}" for level in range(col_depth)
+        ]
     plot.plot(
         frame,
         "column",
@@ -383,28 +534,46 @@ def test_metviewer_style_supports_arbitrary_group_depths(clear_figures, row_dept
         annot=False,
     )
     assert len(plot.ax.patches) >= 4
-    assert len([text for text in plot.ax.texts if text.get_text() in {"row_0", "row_1"}]) == 2
+    assert (
+        len([text for text in plot.ax.texts if text.get_text() in {"row_0", "row_1"}])
+        == 2
+    )
 
 
-def test_metviewer_style_marks_missing_strength_unknown_for_significant_interval(clear_figures):
+def test_metviewer_style_marks_missing_strength_unknown_for_significant_interval(
+    clear_figures,
+):
     from matplotlib.colors import to_hex
 
-    frame = pd.DataFrame({
-        "row": ["R1"], "column": ["C1"], "score": [-1.],
-        "effect": [-1.], "low": [-1.5], "high": [-0.5],
-        "status": ["available"], "strength": [np.nan],
-    })
+    frame = pd.DataFrame(
+        {
+            "row": ["R1"],
+            "column": ["C1"],
+            "score": [-1.0],
+            "effect": [-1.0],
+            "low": [-1.5],
+            "high": [-0.5],
+            "status": ["available"],
+            "strength": [np.nan],
+        }
+    )
     plot = ScorecardPlot()
     plot.plot(
-        frame, "column", "row", "score", effect_col="effect",
-        lower_col="low", upper_col="high", status_col="status",
-        sig_strength_col="strength", confidence_level=.95,
+        frame,
+        "column",
+        "row",
+        "score",
+        effect_col="effect",
+        lower_col="low",
+        upper_col="high",
+        status_col="status",
+        sig_strength_col="strength",
+        confidence_level=0.95,
         metviewer_style=True,
     )
 
     assert [text.get_text() for text in plot.ax.texts].count("?") == 1
     cell = next(
-        patch for patch in plot.ax.patches
-        if patch.get_x() >= 1 and patch.get_y() >= 1
+        patch for patch in plot.ax.patches if patch.get_x() >= 1 and patch.get_y() >= 1
     )
     assert to_hex(cell.get_facecolor()).upper() == "#FFFFFF"

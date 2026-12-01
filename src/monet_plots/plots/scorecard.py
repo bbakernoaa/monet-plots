@@ -97,14 +97,18 @@ class ScorecardPlot(BasePlot):
         if sig_strength_col:
             validate_dataframe(df, required_columns=[sig_strength_col])
         if any(comparison_cols) and not all(comparison_cols):
-            raise ValueError("effect_col, lower_col, upper_col, and status_col must be provided together")
+            raise ValueError(
+                "effect_col, lower_col, upper_col, and status_col must be provided together"
+            )
         if all(comparison_cols):
             validate_dataframe(df, required_columns=list(comparison_cols))
             try:
                 for column in (effect_col, lower_col, upper_col):
                     df[column] = pd.to_numeric(df[column], errors="raise")
             except (TypeError, ValueError) as exc:
-                raise ValueError("effect_col, lower_col, and upper_col must contain numeric values") from exc
+                raise ValueError(
+                    "effect_col, lower_col, and upper_col must contain numeric values"
+                ) from exc
             low_values = df[lower_col].to_numpy(dtype=float, na_value=np.nan)
             high_values = df[upper_col].to_numpy(dtype=float, na_value=np.nan)
             finite_bounds = np.isfinite(low_values) & np.isfinite(high_values)
@@ -119,12 +123,22 @@ class ScorecardPlot(BasePlot):
         # Extract title before passing kwargs to heatmap
         title = kwargs.pop("title", "" if metviewer_style else "Performance Scorecard")
 
-        if (row_group is not None and row_groups is not None) or (col_group is not None and col_groups is not None):
+        if (row_group is not None and row_groups is not None) or (
+            col_group is not None and col_groups is not None
+        ):
             raise ValueError("Cannot combine legacy and new group arguments")
         nested = row_groups is not None or col_groups is not None
         if nested:
-            row_group = row_groups if row_groups is not None else ([row_group] if row_group else [])
-            col_group = col_groups if col_groups is not None else ([col_group] if col_group else [])
+            row_group = (
+                row_groups
+                if row_groups is not None
+                else ([row_group] if row_group else [])
+            )
+            col_group = (
+                col_groups
+                if col_groups is not None
+                else ([col_group] if col_group else [])
+            )
 
         grouped_layout = (
             self._grouped_by_default
@@ -132,7 +146,16 @@ class ScorecardPlot(BasePlot):
             or metviewer_style
             or any(
                 value is not None
-                for value in (row_group, col_group, baseline, units, lower_is_better, row_groups, col_groups, effect_col)
+                for value in (
+                    row_group,
+                    col_group,
+                    baseline,
+                    units,
+                    lower_is_better,
+                    row_groups,
+                    col_groups,
+                    effect_col,
+                )
             )
         )
         if grouped_layout:
@@ -153,13 +176,18 @@ class ScorecardPlot(BasePlot):
                 center,
                 cbar_labels,
                 key_text,
-                kwargs | {"_comparison_cols": comparison_cols if all(comparison_cols) else None,
-                          "_sig_strength_col": sig_strength_col,
-                          "_show_significance": show_significance,
-                          "_confidence_level": confidence_level,
-                          "_metviewer_style": metviewer_style,
-                          "_subtitle": subtitle,
-                          "_date_range": date_range},
+                kwargs
+                | {
+                    "_comparison_cols": comparison_cols
+                    if all(comparison_cols)
+                    else None,
+                    "_sig_strength_col": sig_strength_col,
+                    "_show_significance": show_significance,
+                    "_confidence_level": confidence_level,
+                    "_metviewer_style": metviewer_style,
+                    "_subtitle": subtitle,
+                    "_date_range": date_range,
+                },
             )
             return
 
@@ -274,8 +302,20 @@ class ScorecardPlot(BasePlot):
         metviewer_style = options.pop("_metviewer_style", False)
         subtitle = options.pop("_subtitle", None)
         date_range = options.pop("_date_range", None)
-        row_keys = (row_group if isinstance(row_group, list) else [row_group] if row_group else []) + [y_col]
-        col_keys = (col_group if isinstance(col_group, list) else [col_group] if col_group else []) + [x_col]
+        row_keys = (
+            row_group
+            if isinstance(row_group, list)
+            else [row_group]
+            if row_group
+            else []
+        ) + [y_col]
+        col_keys = (
+            col_group
+            if isinstance(col_group, list)
+            else [col_group]
+            if col_group
+            else []
+        ) + [x_col]
         validate_dataframe(
             df,
             required_columns=row_keys
@@ -294,11 +334,13 @@ class ScorecardPlot(BasePlot):
                 node = tree
                 for value in path:
                     node = node.setdefault(value, {})
+
             def flatten(node, prefix=()):
                 if not node:
                     yield prefix
                 for value, child in node.items():
                     yield from flatten(child, prefix + (value,))
+
             return pd.MultiIndex.from_tuples(list(flatten(tree)), names=keys)
 
         rows, columns = ordered_index(row_keys), ordered_index(col_keys)
@@ -474,27 +516,80 @@ class ScorecardPlot(BasePlot):
                 )
 
         if comparison_cols:
-            effect, lower, upper, status = (grid(column).to_numpy() for column in comparison_cols)
-            strength = grid(sig_strength_col).to_numpy(dtype=float, na_value=np.nan) if sig_strength_col else np.full(raw.shape, np.nan)
-            for i, j in (np.ndindex(raw.shape) if show_significance else ()):
+            effect, lower, upper, status = (
+                grid(column).to_numpy() for column in comparison_cols
+            )
+            strength = (
+                grid(sig_strength_col).to_numpy(dtype=float, na_value=np.nan)
+                if sig_strength_col
+                else np.full(raw.shape, np.nan)
+            )
+            for i, j in np.ndindex(raw.shape) if show_significance else ():
                 if not np.isfinite(raw[i, j]):
                     continue
-                usable = (not pd.isna(status[i, j]) and status[i, j] == "available"
-                          and all(pd.notna(v) and np.isfinite(v) for v in (effect[i, j], lower[i, j], upper[i, j]))
-                          and lower[i, j] <= upper[i, j])
+                usable = (
+                    not pd.isna(status[i, j])
+                    and status[i, j] == "available"
+                    and all(
+                        pd.notna(v) and np.isfinite(v)
+                        for v in (effect[i, j], lower[i, j], upper[i, j])
+                    )
+                    and lower[i, j] <= upper[i, j]
+                )
                 significant = usable and (upper[i, j] < 0 or lower[i, j] > 0)
                 if not usable or not significant or not np.isfinite(strength[i, j]):
-                    self.ax.add_patch(mpl.patches.Rectangle((j, i), 1, 1, facecolor="#bdbdbd", edgecolor="black", linewidth=0.45, zorder=4))
+                    self.ax.add_patch(
+                        mpl.patches.Rectangle(
+                            (j, i),
+                            1,
+                            1,
+                            facecolor="#bdbdbd",
+                            edgecolor="black",
+                            linewidth=0.45,
+                            zorder=4,
+                        )
+                    )
                     if not usable or (significant and not np.isfinite(strength[i, j])):
-                        self.ax.text(j + .5, i + .5, "?", ha="center", va="center", fontsize=8, color="#526171", zorder=6)
+                        self.ax.text(
+                            j + 0.5,
+                            i + 0.5,
+                            "?",
+                            ha="center",
+                            va="center",
+                            fontsize=8,
+                            color="#526171",
+                            zorder=6,
+                        )
                     continue
                 strength_value = float(np.clip(strength[i, j], 0, 1))
-                size = 5 if strength_value < .95 else 7 if strength_value < .99 else 9
+                size = 5 if strength_value < 0.95 else 7 if strength_value < 0.99 else 9
                 symbol = "▲" if upper[i, j] < 0 else "▼"
-                self.ax.text(j + .5, i + .5, symbol, ha="center", va="center", fontsize=size, color="#078b35" if symbol == "▲" else "#c71920", zorder=6)
+                self.ax.text(
+                    j + 0.5,
+                    i + 0.5,
+                    symbol,
+                    ha="center",
+                    va="center",
+                    fontsize=size,
+                    color="#078b35" if symbol == "▲" else "#c71920",
+                    zorder=6,
+                )
             if show_significance:
-                confidence_note = f"{confidence_level:.0%} CI; " if confidence_level is not None else ""
-                self.ax.text(1, -0.12, f"{confidence_note}arrow size: increasing bootstrap support   Gray: not significant / unavailable", transform=self.ax.transAxes, ha="right", va="top", fontsize=8, clip_on=False)
+                confidence_note = (
+                    f"{confidence_level:.0%} CI; "
+                    if confidence_level is not None
+                    else ""
+                )
+                self.ax.text(
+                    1,
+                    -0.12,
+                    f"{confidence_note}arrow size: increasing bootstrap support   Gray: not significant / unavailable",
+                    transform=self.ax.transAxes,
+                    ha="right",
+                    va="top",
+                    fontsize=8,
+                    clip_on=False,
+                )
 
         if annotations is not False:
             for i, j in zip(*np.where(~np.isfinite(raw)), strict=True):
@@ -532,23 +627,42 @@ class ScorecardPlot(BasePlot):
                 self.ax.axvline(boundary, color="#455467", linewidth=1.3)
         if isinstance(row_group, list):
             for level in range(len(row_group)):
-                paths = [tuple(v[:level + 1]) for v in rows.tolist()]
-                starts = [0] + [i for i in range(1, len(paths)) if paths[i] != paths[i - 1]]
+                paths = [tuple(v[: level + 1]) for v in rows.tolist()]
+                starts = [0] + [
+                    i for i in range(1, len(paths)) if paths[i] != paths[i - 1]
+                ]
                 ends = starts[1:] + [len(paths)]
                 for start, end in zip(starts, ends, strict=True):
                     x_pos = -0.12 - 0.16 * (len(row_group) - level - 1)
-                    self.ax.text(x_pos, (start + end) / 2, str(paths[start][-1]),
-                                 transform=self.ax.get_yaxis_transform(), ha="right", va="center",
-                                 clip_on=False, fontsize=8)
+                    self.ax.text(
+                        x_pos,
+                        (start + end) / 2,
+                        str(paths[start][-1]),
+                        transform=self.ax.get_yaxis_transform(),
+                        ha="right",
+                        va="center",
+                        clip_on=False,
+                        fontsize=8,
+                    )
                     if start:
                         self.ax.axhline(start, color="#455467", linewidth=1.0)
         if isinstance(col_group, list):
             for level in range(len(col_group)):
-                paths = [tuple(v[:level + 1]) for v in columns.tolist()]
-                starts = [0] + [i for i in range(1, len(paths)) if paths[i] != paths[i - 1]]
+                paths = [tuple(v[: level + 1]) for v in columns.tolist()]
+                starts = [0] + [
+                    i for i in range(1, len(paths)) if paths[i] != paths[i - 1]
+                ]
                 ends = starts[1:] + [len(paths)]
                 for start, end in zip(starts, ends, strict=True):
-                    self.ax.text((start + end) / 2, 1.05 + 0.08 * (len(col_group) - level - 1), str(paths[start][-1]), transform=self.ax.get_xaxis_transform(), ha="center", va="bottom", clip_on=False)
+                    self.ax.text(
+                        (start + end) / 2,
+                        1.05 + 0.08 * (len(col_group) - level - 1),
+                        str(paths[start][-1]),
+                        transform=self.ax.get_xaxis_transform(),
+                        ha="center",
+                        va="bottom",
+                        clip_on=False,
+                    )
                     if start:
                         self.ax.axvline(start, color="#455467", linewidth=1.0)
         self.ax.set(xlabel="", ylabel="")
@@ -634,21 +748,36 @@ class ScorecardPlot(BasePlot):
         metadata_y = 0.985
         if title:
             figure.text(
-                title_x, metadata_y, title, color=title_color,
-                ha=title_location, va="top", fontsize=title_size,
+                title_x,
+                metadata_y,
+                title,
+                color=title_color,
+                ha=title_location,
+                va="top",
+                fontsize=title_size,
                 fontweight=title_weight,
             )
             metadata_y -= 0.025
         if subtitle:
             figure.text(
-                title_x, metadata_y, subtitle, color=text_color,
-                ha=title_location, va="top", fontsize=body_size,
+                title_x,
+                metadata_y,
+                subtitle,
+                color=text_color,
+                ha=title_location,
+                va="top",
+                fontsize=body_size,
             )
             metadata_y -= 0.021
         if date_range:
             figure.text(
-                title_x, metadata_y, date_range, color=text_color,
-                ha=title_location, va="top", fontsize=body_size,
+                title_x,
+                metadata_y,
+                date_range,
+                color=text_color,
+                ha=title_location,
+                va="top",
+                fontsize=body_size,
             )
 
         header_rows = len(col_keys)
@@ -656,8 +785,13 @@ class ScorecardPlot(BasePlot):
         def draw_cell(x, y, width=1, height=1, fill="#FFFFFF"):
             axes.add_patch(
                 mpl.patches.Rectangle(
-                    (x, y), width, height, facecolor=fill,
-                    edgecolor="#000000", linewidth=0.55, zorder=1,
+                    (x, y),
+                    width,
+                    height,
+                    facecolor=fill,
+                    edgecolor="#000000",
+                    linewidth=0.55,
+                    zorder=1,
                 )
             )
 
@@ -679,8 +813,11 @@ class ScorecardPlot(BasePlot):
                     level + 0.5,
                     str(col_paths[start][level]),
                     color=text_color,
-                    ha="center", va="center",
-                    fontsize=min(8.0, float(mpl.rcParams["axes.labelsize"])) if level == 0 else min(5.5, float(mpl.rcParams["xtick.labelsize"])),
+                    ha="center",
+                    va="center",
+                    fontsize=min(8.0, float(mpl.rcParams["axes.labelsize"]))
+                    if level == 0
+                    else min(5.5, float(mpl.rcParams["xtick.labelsize"])),
                     zorder=2,
                 )
                 start = end
@@ -694,16 +831,20 @@ class ScorecardPlot(BasePlot):
                 while end < len(row_paths) and row_paths[end][: level + 1] == prefix:
                     end += 1
                 draw_cell(
-                    row_offsets[level], header_rows + start,
-                    width=row_widths[level], height=end - start,
+                    row_offsets[level],
+                    header_rows + start,
+                    width=row_widths[level],
+                    height=end - start,
                 )
                 axes.text(
                     row_offsets[level] + row_widths[level] / 2,
                     header_rows + (start + end) / 2,
                     str(row_paths[start][level]),
                     color=text_color,
-                    ha="center", va="center",
-                    fontsize=min(7.0, float(mpl.rcParams["ytick.labelsize"])), zorder=2,
+                    ha="center",
+                    va="center",
+                    fontsize=min(7.0, float(mpl.rcParams["ytick.labelsize"])),
+                    zorder=2,
                 )
                 start = end
 
@@ -728,7 +869,11 @@ class ScorecardPlot(BasePlot):
                 and status[row, column] == "available"
                 and all(
                     pd.notna(item) and np.isfinite(item)
-                    for item in (effect[row, column], lower[row, column], upper[row, column])
+                    for item in (
+                        effect[row, column],
+                        lower[row, column],
+                        upper[row, column],
+                    )
                 )
                 and lower[row, column] <= upper[row, column]
             )
@@ -736,11 +881,13 @@ class ScorecardPlot(BasePlot):
             degrades = valid and lower[row, column] > 0
             strength_value = (
                 float(np.clip(strength[row, column], 0, 1))
-                if np.isfinite(strength[row, column]) else np.nan
+                if np.isfinite(strength[row, column])
+                else np.nan
             )
             fill, symbol, color = gray, "", "#000000"
             if show_significance and (
-                not valid or ((improves or degrades) and not np.isfinite(strength_value))
+                not valid
+                or ((improves or degrades) and not np.isfinite(strength_value))
             ):
                 # Missing interval or strength is unknown, not evidence of no significance.
                 fill, symbol, color = white, "?", "#526171"
@@ -761,13 +908,25 @@ class ScorecardPlot(BasePlot):
             draw_cell(x, y, fill=fill)
             if symbol:
                 axes.text(
-                    x + 0.5, y + 0.5, symbol, color=color, ha="center", va="center",
-                    fontsize=10 if symbol in {"▲", "▼"} else 7, zorder=2,
+                    x + 0.5,
+                    y + 0.5,
+                    symbol,
+                    color=color,
+                    ha="center",
+                    va="center",
+                    fontsize=10 if symbol in {"▲", "▼"} else 7,
+                    zorder=2,
                 )
             if show_values is True and np.isfinite(value):
                 axes.text(
-                    x + 0.5, y + (0.78 if symbol else 0.5), f"{value:.2f}",
-                    color="#111111", ha="center", va="center", fontsize=6, zorder=3,
+                    x + 0.5,
+                    y + (0.78 if symbol else 0.5),
+                    f"{value:.2f}",
+                    color="#111111",
+                    ha="center",
+                    va="center",
+                    fontsize=6,
+                    zorder=3,
                 )
 
         legend_size = min(10.0, max(8.5, float(mpl.rcParams["legend.fontsize"])))
@@ -776,16 +935,32 @@ class ScorecardPlot(BasePlot):
         legend_handles = [
             mpl.patches.Patch(facecolor=green, edgecolor="#000000"),
             mpl.patches.Patch(facecolor=pink, edgecolor="#000000"),
-            mpl.lines.Line2D([], [], linestyle="none", marker="^", markersize=5, color="#009120"),
-            mpl.lines.Line2D([], [], linestyle="none", marker="v", markersize=5, color="#FF0000"),
-            mpl.lines.Line2D([], [], linestyle="none", marker="^", markersize=9, color="#009120"),
-            mpl.lines.Line2D([], [], linestyle="none", marker="v", markersize=9, color="#FF0000"),
+            mpl.lines.Line2D(
+                [], [], linestyle="none", marker="^", markersize=5, color="#009120"
+            ),
+            mpl.lines.Line2D(
+                [], [], linestyle="none", marker="v", markersize=5, color="#FF0000"
+            ),
+            mpl.lines.Line2D(
+                [], [], linestyle="none", marker="^", markersize=9, color="#009120"
+            ),
+            mpl.lines.Line2D(
+                [], [], linestyle="none", marker="v", markersize=9, color="#FF0000"
+            ),
             mpl.patches.Patch(facecolor=gray, edgecolor="#000000"),
-            mpl.lines.Line2D([], [], linestyle="none", marker="$?$", markersize=9, color="#526171"),
+            mpl.lines.Line2D(
+                [], [], linestyle="none", marker="$?$", markersize=9, color="#526171"
+            ),
         ]
         legend_labels = [
-            "95% better", "95% worse", "99% better", "99% worse",
-            "99.9% better", "99.9% worse", "No significant difference", "Unavailable (?)",
+            "95% better",
+            "95% worse",
+            "99% better",
+            "99% worse",
+            "99.9% better",
+            "99.9% worse",
+            "No significant difference",
+            "Unavailable (?)",
         ]
         figure.legend(
             legend_handles,
@@ -804,11 +979,17 @@ class ScorecardPlot(BasePlot):
             borderaxespad=0,
         )
         figure.text(
-            0.5, 0.012,
-            (f"{confidence_level:.0%} bootstrap interval; cell fills: 95%, small triangles: 99%, large triangles: 99.9%"
-             if confidence_level is not None
-             else "Bootstrap significance: cell fills 95%, small triangles: 99%, large triangles: 99.9%"),
-            ha="center", va="bottom", fontsize=min(7.0, float(mpl.rcParams["font.size"])), color=text_color,
+            0.5,
+            0.012,
+            (
+                f"{confidence_level:.0%} bootstrap interval; cell fills: 95%, small triangles: 99%, large triangles: 99.9%"
+                if confidence_level is not None
+                else "Bootstrap significance: cell fills 95%, small triangles: 99%, large triangles: 99.9%"
+            ),
+            ha="center",
+            va="bottom",
+            fontsize=min(7.0, float(mpl.rcParams["font.size"])),
+            color=text_color,
         )
 
     def _overlay_significance(self, data_grid, sig_grid):
