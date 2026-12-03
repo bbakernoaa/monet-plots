@@ -476,8 +476,16 @@ def test_metviewer_table_style_matches_discrete_significance_tiers(
     subtitle_artist = next(
         text for text in plot.fig.texts if text.get_text() == "for Forecast and Control"
     )
-    assert subtitle_artist.get_position()[1] == (0.96 if title_text else 0.985)
-    assert plot.fig.get_size_inches()[1] >= 11.5
+    # Metadata lines step by their rendered font height (figure-fraction), so a
+    # short few-row table does not collide title and subtitle.
+    height = float(plot.fig.get_size_inches()[1])
+    if title_text:
+        step = max(0.025, (title_artists[0].get_fontsize() * 1.45 / 72.0) / height)
+        assert subtitle_artist.get_position()[1] == pytest.approx(0.985 - step)
+    else:
+        assert subtitle_artist.get_position()[1] == 0.985
+    # Height follows the row count instead of a fixed page-tall minimum.
+    assert height >= 5.0
 
 
 def test_scorecard_comparison_requires_all_columns(clear_figures, sample_data):
