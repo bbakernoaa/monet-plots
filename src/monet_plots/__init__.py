@@ -33,6 +33,12 @@ from .plots.windrose import Windrose
 
 # src/monet_plots/__init__.py
 from .style import get_available_styles, get_style_setting, set_style, style_context
+from .verification_frames import (
+    infer_scorecard_axes,
+    low_sample_mask,
+    scale_values_per_group,
+    scorecard_frame_from_rows,
+)
 
 __all__ = [
     "PlotLayout",
@@ -71,6 +77,10 @@ __all__ = [
     "set_style",
     "get_available_styles",
     "get_style_setting",
+    "infer_scorecard_axes",
+    "low_sample_mask",
+    "scale_values_per_group",
+    "scorecard_frame_from_rows",
 ]
 
 # Read the installed distribution metadata; pyproject.toml owns the version.

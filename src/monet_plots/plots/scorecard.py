@@ -626,26 +626,60 @@ class ScorecardPlot(BasePlot):
             for boundary in bounds[1:-1]:
                 self.ax.axvline(boundary, color="#455467", linewidth=1.3)
         if isinstance(row_group, list):
-            for level in range(len(row_group)):
-                paths = [tuple(v[: level + 1]) for v in rows.tolist()]
-                starts = [0] + [
-                    i for i in range(1, len(paths)) if paths[i] != paths[i - 1]
+            # One gutter per OUTER header level, laid out in figure coordinates
+            # so the gutters cannot collide with the innermost level's tick
+            # labels (which matplotlib already reserves room for). The previous
+            # single fixed offset put the group name on top of the tick label
+            # and rendered "rmsed2m (K)".
+            level_keys = [*row_group, y_col]
+            full_paths = [tuple(v) for v in rows.tolist()]
+            outer_levels = max(0, len(level_keys) - 1)
+            if outer_levels:
+                max_lengths = [
+                    max((len(str(path[depth])) for path in full_paths), default=1)
+                    for depth in range(outer_levels)
                 ]
-                ends = starts[1:] + [len(paths)]
-                for start, end in zip(starts, ends, strict=True):
-                    x_pos = -0.12 - 0.16 * (len(row_group) - level - 1)
-                    self.ax.text(
-                        x_pos,
-                        (start + end) / 2,
-                        str(paths[start][-1]),
-                        transform=self.ax.get_yaxis_transform(),
-                        ha="right",
-                        va="center",
-                        clip_on=False,
-                        fontsize=8,
+                # Rough figure-fraction cost per character at tick-label size.
+                char_fraction = 0.0072
+                widths = [
+                    min(0.20, 0.015 + char_fraction * length) for length in max_lengths
+                ]
+                bbox = self.ax.get_position()
+                gap = 0.006
+                left_needed = sum(widths) + gap + 0.012
+                if bbox.x0 < left_needed:
+                    # Widen the left margin rather than drawing text off-canvas;
+                    # savefig() does not use a tight bounding box.
+                    self.ax.set_position(
+                        [left_needed, bbox.y0, bbox.x1 - left_needed, bbox.height]
                     )
-                    if start:
-                        self.ax.axhline(start, color="#455467", linewidth=1.0)
+                    bbox = self.ax.get_position()
+                trans = mpl.transforms.blended_transform_factory(
+                    self.fig.transFigure, self.ax.transAxes
+                )
+                x_pos = bbox.x0 - gap
+                row_count = max(1, len(rows))
+                for depth in reversed(range(outer_levels)):
+                    x_pos -= widths[depth]
+                    paths = [path[: depth + 1] for path in full_paths]
+                    starts = [0] + [
+                        i for i in range(1, len(paths)) if paths[i] != paths[i - 1]
+                    ]
+                    ends = starts[1:] + [len(paths)]
+                    for start, end in zip(starts, ends, strict=True):
+                        self.ax.text(
+                            x_pos + widths[depth] / 2,
+                            1.0 - (start + end) / (2 * row_count),
+                            str(paths[start][-1]),
+                            transform=trans,
+                            ha="center",
+                            va="center",
+                            clip_on=False,
+                            fontsize=float(mpl.rcParams["ytick.labelsize"]),
+                        )
+                    if starts and depth:
+                        for boundary in starts[1:]:
+                            self.ax.axhline(boundary, color="#455467", linewidth=1.0)
         if isinstance(col_group, list):
             for level in range(len(col_group)):
                 paths = [tuple(v[: level + 1]) for v in columns.tolist()]
@@ -726,7 +760,9 @@ class ScorecardPlot(BasePlot):
         left_columns = sum(row_widths)
         figure.set_size_inches(
             max(7.5, 0.32 * (left_columns + len(columns))),
-            max(11.5, 0.16 * (len(rows) + len(col_keys)) + 2.5),
+            # Height follows the row count: a 3-row pair-difference table must
+            # not be stretched to a page-tall grid, while long tables still grow.
+            max(5.0, 0.35 * (len(rows) + len(col_keys)) + 3.0),
             forward=True,
         )
         axes.set_position([0.035, 0.18, 0.93, 0.74])
@@ -745,6 +781,12 @@ class ScorecardPlot(BasePlot):
         title_location = mpl.rcParams["axes.titlelocation"]
         title_x = {"left": 0.035, "center": 0.5, "right": 0.965}[title_location]
         body_size = mpl.rcParams["font.size"]
+        # Metadata lines step by their own rendered height, not a fixed figure
+        # fraction: on a short (few-row) figure a fixed 0.025 step is smaller
+        # than the title's line height and the lines collide.
+        figure_height = float(figure.get_size_inches()[1])
+        title_step = max(0.025, (title_size * 1.45 / 72.0) / figure_height)
+        body_step = max(0.021, (body_size * 1.45 / 72.0) / figure_height)
         metadata_y = 0.985
         if title:
             figure.text(
@@ -757,7 +799,7 @@ class ScorecardPlot(BasePlot):
                 fontsize=title_size,
                 fontweight=title_weight,
             )
-            metadata_y -= 0.025
+            metadata_y -= title_step
         if subtitle:
             figure.text(
                 title_x,
@@ -768,7 +810,7 @@ class ScorecardPlot(BasePlot):
                 va="top",
                 fontsize=body_size,
             )
-            metadata_y -= 0.021
+            metadata_y -= body_step
         if date_range:
             figure.text(
                 title_x,
@@ -918,14 +960,23 @@ class ScorecardPlot(BasePlot):
                     zorder=2,
                 )
             if show_values is True and np.isfinite(value):
+                # Precision follows magnitude so a 4-digit pressure score fits
+                # its cell instead of overflowing into the neighbours.
+                magnitude = abs(value)
+                if magnitude >= 1000:
+                    label = f"{value:.0f}"
+                elif magnitude >= 100:
+                    label = f"{value:.1f}"
+                else:
+                    label = f"{value:.2f}"
                 axes.text(
                     x + 0.5,
                     y + (0.78 if symbol else 0.5),
-                    f"{value:.2f}",
+                    label,
                     color="#111111",
                     ha="center",
                     va="center",
-                    fontsize=6,
+                    fontsize=6 if len(label) <= 6 else 5,
                     zorder=3,
                 )
 
