@@ -10,6 +10,21 @@ from ._heatmap import draw_heatmap
 from .base import BasePlot, figure_style
 
 
+def _rc_fontsize(key: str) -> float:
+    """Read an rcParams font size as points, accepting named sizes.
+
+    Styles may set e.g. ``legend.fontsize='medium'``; ``float()`` on that
+    raises. FontProperties resolves named sizes to points.
+    """
+    value = mpl.rcParams[key]
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        from matplotlib.font_manager import FontProperties
+
+        return float(FontProperties(size=value).get_size_in_points())
+
+
 class ScorecardPlot(BasePlot):
     """
     Scorecard Plot.
@@ -675,7 +690,7 @@ class ScorecardPlot(BasePlot):
                             ha="center",
                             va="center",
                             clip_on=False,
-                            fontsize=float(mpl.rcParams["ytick.labelsize"]),
+                            fontsize=_rc_fontsize("ytick.labelsize"),
                         )
                     if starts and depth:
                         for boundary in starts[1:]:
@@ -857,9 +872,9 @@ class ScorecardPlot(BasePlot):
                     color=text_color,
                     ha="center",
                     va="center",
-                    fontsize=min(8.0, float(mpl.rcParams["axes.labelsize"]))
+                    fontsize=min(8.0, _rc_fontsize("axes.labelsize"))
                     if level == 0
-                    else min(5.5, float(mpl.rcParams["xtick.labelsize"])),
+                    else min(5.5, _rc_fontsize("xtick.labelsize")),
                     zorder=2,
                 )
                 start = end
@@ -885,7 +900,7 @@ class ScorecardPlot(BasePlot):
                     color=text_color,
                     ha="center",
                     va="center",
-                    fontsize=min(7.0, float(mpl.rcParams["ytick.labelsize"])),
+                    fontsize=min(7.0, _rc_fontsize("ytick.labelsize")),
                     zorder=2,
                 )
                 start = end
@@ -980,7 +995,7 @@ class ScorecardPlot(BasePlot):
                     zorder=3,
                 )
 
-        legend_size = min(10.0, max(8.5, float(mpl.rcParams["legend.fontsize"])))
+        legend_size = min(10.0, max(8.5, _rc_fontsize("legend.fontsize")))
         # Matplotlib fills multi-column legends column-first. Interleave the
         # handles so the displayed rows read left-to-right by outcome.
         legend_handles = [
@@ -1039,7 +1054,7 @@ class ScorecardPlot(BasePlot):
             ),
             ha="center",
             va="bottom",
-            fontsize=min(7.0, float(mpl.rcParams["font.size"])),
+            fontsize=min(7.0, _rc_fontsize("font.size")),
             color=text_color,
         )
 

@@ -3,7 +3,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from monet_plots.plots.scorecard import ScorecardPlot
+from monet_plots.plots.scorecard import ScorecardPlot, _rc_fontsize
 
 
 @pytest.fixture
@@ -585,3 +585,17 @@ def test_metviewer_style_marks_missing_strength_unknown_for_significant_interval
         patch for patch in plot.ax.patches if patch.get_x() >= 1 and patch.get_y() >= 1
     )
     assert to_hex(cell.get_facecolor()).upper() == "#FFFFFF"
+
+
+def test_rc_fontsize_accepts_named_sizes():
+    """Styles may set named rcParams font sizes; reading them must not crash."""
+    import matplotlib as mpl
+
+    old = mpl.rcParams["legend.fontsize"]
+    try:
+        mpl.rcParams["legend.fontsize"] = "medium"
+        assert _rc_fontsize("legend.fontsize") > 0
+        mpl.rcParams["legend.fontsize"] = 11.0
+        assert _rc_fontsize("legend.fontsize") == 11.0
+    finally:
+        mpl.rcParams["legend.fontsize"] = old
