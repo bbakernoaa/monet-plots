@@ -349,11 +349,24 @@ def compute_binned_quantiles(
             raise ValueError("Bin edges must be strictly increasing")
 
     midpoints = (edges[:-1] + edges[1:]) / 2
+    dask_backed = da is not None and (
+        isinstance(getattr(data, "data", None), da.Array)
+        or isinstance(getattr(bin_data, "data", None), da.Array)
+    )
     per_bin = []
     for index, (left, right) in enumerate(zip(edges[:-1], edges[1:])):
         above_left = bin_data >= left if index == 0 else bin_data > left
         mask = above_left & (bin_data <= right) & np.isfinite(bin_data)
-        per_bin.append(data.where(mask).quantile(levels, dim=dim, skipna=True))
+        binned_bin = data.where(mask).quantile(levels, dim=dim, skipna=True)
+        if dask_backed:
+            # Bounded-memory path: compute one bin at a time. The combined
+            # lazy graph keeps every bin's masked copy alive at once
+            # (multi-GB peaks at 10M elements); sequential computes hold
+            # one bin's intermediates and produce identical values. The
+            # result is tiny (bins x quantiles), so eager materialization
+            # at this boundary does not sacrifice pipeline memory.
+            binned_bin = binned_bin.compute()
+        per_bin.append(binned_bin)
 
     binned = xr.concat(per_bin, dim=xr.IndexVariable("bin_center", midpoints))
     res = xr.Dataset(
@@ -362,7 +375,13 @@ def compute_binned_quantiles(
             for index, level in enumerate(levels)
         }
     )
-    return _update_history(res, "Calculated binned quantiles")
+    res = _update_history(res, "Calculated binned quantiles")
+    if dask_backed:
+        # Re-wrap the tiny result as dask-backed so the lazy-in/lazy-out
+        # contract (``.chunks``, composable ``.compute()``) is preserved
+        # even though bins were computed sequentially above.
+        res = res.chunk({})
+    return res
 
 
 def compute_binned_bias(
@@ -1130,6 +1149,102 @@ def compute_crps(
     return res
 
 
+def _is_dask_backed(obj: Any) -> bool:
+    """True when an array-like input is backed by a Dask array."""
+    return da is not None and isinstance(getattr(obj, "data", obj), da.Array)
+
+
+def _radar_metrics_lazy(obs: Any, mod: Any, metrics: List[str]) -> Dict[str, float]:
+    """Radar metrics from bundled graph reductions over finite pairs.
+
+    Every metric is a function of a handful of sums (counts, sums of
+    squares/cross-products, absolute/squared differences), so one bundled
+    ``dask.compute`` over Dask-backed inputs shares chunk reads instead of
+    materializing both fields on the client. Formulas and normalizations
+    mirror the eager path (monet-stats definitions on finite-masked pairs).
+    """
+    o = da.asarray(getattr(obs, "data", obs)).astype(float, copy=False).ravel()
+    m = da.asarray(getattr(mod, "data", mod)).astype(float, copy=False).ravel()
+    o, m = da.broadcast_arrays(o, m)
+    finite = da.isfinite(o) & da.isfinite(m)
+    ow = da.where(finite, o, 0.0)
+    mw = da.where(finite, m, 0.0)
+    diff = mw - ow
+    n, so, sm, soo, smm, som, sad, ssd, sao = (
+        float(v)
+        for v in da.compute(
+            finite.sum(),
+            ow.sum(),
+            mw.sum(),
+            (ow * ow).sum(),
+            (mw * mw).sum(),
+            (ow * mw).sum(),
+            da.abs(diff).sum(),
+            (diff * diff).sum(),
+            da.abs(ow).sum(),
+        )
+    )
+    with np.errstate(divide="ignore", invalid="ignore"):
+        mean_o = so / n if n else np.nan
+        mean_m = sm / n if n else np.nan
+        var_o = max(soo / n - mean_o**2, 0.0) if n else np.nan
+        var_m = max(smm / n - mean_m**2, 0.0) if n else np.nan
+        cov = som / n - mean_o * mean_m if n else np.nan
+        if n >= 2 and var_o > 0 and var_m > 0:
+            r = cov / np.sqrt(var_o * var_m)
+        else:
+            r = 0.0
+        rmse = np.sqrt(ssd / n) if n else np.nan
+        mae = sad / n if n else np.nan
+        nmb = 100.0 * (sm - so) / so if so != 0 else np.nan
+        nme = 100.0 * sad / so if so != 0 else np.nan
+
+        raw: Dict[str, float] = {}
+        for metric in metrics:
+            mkey = metric.upper()
+            if mkey == "R":
+                raw[mkey] = np.clip((r + 1) / 2, 0, 1)
+            elif mkey == "NMB":
+                raw[mkey] = np.clip(1 - abs(nmb) / 100.0, 0, 1)
+            elif mkey == "NME":
+                raw[mkey] = np.clip(1 - nme / 100.0, 0, 1)
+            elif mkey == "RMSE":
+                obs_std = np.sqrt(var_o) if var_o > 0 else 1.0
+                raw[mkey] = np.clip(1 - min(rmse / obs_std, 1), 0, 1)
+            elif mkey == "MAE":
+                obs_mean = sao / n if n and sao / n > 0 else 1.0
+                raw[mkey] = np.clip(1 - min(mae / obs_mean, 1), 0, 1)
+            elif mkey == "E1":
+                denom = float(da.where(finite, da.abs(o - mean_o), 0.0).sum().compute())
+                val = 1.0 - (sad / denom)
+                val = 1.0 if sad == 0 and denom == 0 else (-np.inf if denom == 0 else val)
+                raw[mkey] = np.clip(val, 0, 1)
+            elif mkey == "D1":
+                denom = float(
+                    da.where(finite, (da.abs(m - mean_o) + da.abs(o - mean_o)) ** 2, 0.0)
+                    .sum()
+                    .compute()
+                )
+                if sad == 0 and denom == 0:
+                    val = 1.0
+                elif denom == 0:
+                    val = np.nan
+                else:
+                    val = 1.0 - ssd / denom
+                raw[mkey] = np.clip(val, 0, 1)
+            elif mkey == "KGE":
+                alpha = np.sqrt(var_m) / np.sqrt(var_o)
+                beta = mean_m / mean_o
+                val = 1.0 - np.sqrt((r - 1.0) ** 2 + (alpha - 1.0) ** 2 + (beta - 1.0) ** 2)
+                raw[mkey] = np.clip((val + 1) / 2, 0, 1)
+            elif mkey == "CCC":
+                val = 2 * cov / (var_o + var_m + (mean_o - mean_m) ** 2)
+                raw[mkey] = np.clip((val + 1) / 2, 0, 1)
+            else:
+                raw[mkey] = 0.0
+    return raw
+
+
 def compute_radar_metrics(
     obs: Union[np.ndarray, xr.DataArray],
     mod: Union[np.ndarray, xr.DataArray],
@@ -1155,6 +1270,11 @@ def compute_radar_metrics(
     """
     if metrics is None:
         metrics = ["R", "NMB", "NME", "RMSE", "MAE", "d1", "E1", "KGE", "CCC"]
+
+    if _is_dask_backed(obs) or _is_dask_backed(mod):
+        result = _radar_metrics_lazy(obs, mod, metrics)
+        ds = xr.Dataset({k: xr.DataArray(v) for k, v in result.items()})
+        return _update_history(ds, "Calculated radar metrics")
 
     obs_arr = np.asarray(obs).ravel()
     mod_arr = np.asarray(mod).ravel()
