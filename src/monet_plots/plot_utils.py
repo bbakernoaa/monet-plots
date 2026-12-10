@@ -11,13 +11,48 @@ except ImportError:
     xr = None
 
 
+def set_concise_time_axis(ax, timezone=None):
+    """Use compact labels and preserve date context on a datetime axis."""
+    from matplotlib.dates import AutoDateLocator, ConciseDateFormatter
+
+    locator = AutoDateLocator(tz=timezone, minticks=3, maxticks=7)
+    ax.xaxis.set_major_locator(locator)
+    ax.xaxis.set_major_formatter(ConciseDateFormatter(locator, tz=timezone))
+
+
+def _materialize_dask_table(data: Any) -> pd.DataFrame | None:
+    """Adapt native Dask collections at a pandas table boundary."""
+    if not hasattr(data, "__dask_graph__"):
+        return None
+
+    try:
+        from dask.array import Array
+    except ImportError:
+        return None
+
+    if isinstance(data, Array):
+        return _convert_array_to_dataframe(data)
+
+    try:
+        from dask.dataframe import DataFrame, Series
+    except ImportError:
+        return None
+
+    if isinstance(data, DataFrame):
+        return data.compute()
+    if isinstance(data, Series):
+        return data.compute().to_frame()
+    return None
+
+
 def to_dataframe(data: Any) -> pd.DataFrame:
     """
     Convert input data to a pandas DataFrame.
 
     Args:
-        data: Input data. Can be a pandas DataFrame, xarray DataArray,
-              xarray Dataset, or numpy ndarray.
+        data: pandas DataFrame, xarray DataArray or Dataset, NumPy array,
+              or a Dask DataFrame, Series, or array. Dask collections are
+              computed here because the result is an in-memory table.
 
     Returns:
         A pandas DataFrame.
@@ -28,20 +63,18 @@ def to_dataframe(data: Any) -> pd.DataFrame:
     if isinstance(data, pd.DataFrame):
         return data
 
-    # Using hasattr to avoid direct dependency on xarray for users who don't have it
-    # installed.
-    if hasattr(data, "to_dataframe"):  # Works for both xarray DataArray and Dataset
+    if xr is not None and isinstance(data, (xr.DataArray, xr.Dataset)):
         return data.to_dataframe()
 
     if isinstance(data, np.ndarray):
-        if data.ndim == 1:
-            return pd.DataFrame(data, columns=["col_0"])
-        elif data.ndim == 2:
-            return pd.DataFrame(
-                data, columns=[f"col_{i}" for i in range(data.shape[1])]
-            )
-        else:
-            raise ValueError(f"numpy array with {data.ndim} dimensions not supported")
+        return _convert_array_to_dataframe(data)
+
+    dask_table = _materialize_dask_table(data)
+    if dask_table is not None:
+        return dask_table
+
+    if hasattr(data, "to_dataframe"):
+        return data.to_dataframe()
 
     raise TypeError(f"Unsupported data type: {type(data).__name__}")
 
@@ -228,16 +261,17 @@ def _try_xarray_conversion(data: Any) -> Any:
     return None
 
 
-def _convert_numpy_to_dataframe(data: np.ndarray) -> pd.DataFrame:
-    """Internal helper to convert numpy array to pandas DataFrame."""
-    if data.ndim == 1:
-        return pd.DataFrame(data, columns=["col_0"])
-    elif data.ndim == 2:
-        return pd.DataFrame(data, columns=[f"col_{i}" for i in range(data.shape[1])])
-    else:
+def _convert_array_to_dataframe(data: Any) -> pd.DataFrame:
+    """Give NumPy and Dask arrays identical generated column names."""
+    if data.ndim not in (1, 2):
+        kind = "numpy" if isinstance(data, np.ndarray) else "Dask"
         raise ValueError(
-            f"numpy array with {data.ndim} dimensions not supported for automatic DataFrame conversion"
+            f"{kind} array with {data.ndim} dimensions not supported for DataFrame conversion"
         )
+    if not isinstance(data, np.ndarray):
+        data = data.compute()
+    width = 1 if data.ndim == 1 else data.shape[1]
+    return pd.DataFrame(data, columns=[f"col_{i}" for i in range(width)])
 
 
 def _normalize_data(data: Any, prefer_xarray: bool = True) -> Any:
@@ -247,7 +281,8 @@ def _normalize_data(data: Any, prefer_xarray: bool = True) -> Any:
     This function intelligently handles different input types:
     - xarray DataArray/Dataset: returned as-is
     - pandas DataFrame: returned as-is
-    - numpy array: converted to DataFrame
+    - NumPy array: converted to DataFrame
+    - Dask tables and arrays: materialized as DataFrames
     - Other types: converted to xarray if prefer_xarray=True, else DataFrame
 
     Args:
@@ -268,6 +303,10 @@ def _normalize_data(data: Any, prefer_xarray: bool = True) -> Any:
     if isinstance(data, pd.DataFrame):
         return data
 
+    dask_table = _materialize_dask_table(data)
+    if dask_table is not None:
+        return dask_table
+
     # If xarray is preferred and available, try it
     if prefer_xarray and xr is not None:
         xarray_result = _try_xarray_conversion(data)
@@ -276,7 +315,7 @@ def _normalize_data(data: Any, prefer_xarray: bool = True) -> Any:
 
     # Check if data is numpy array
     if isinstance(data, np.ndarray):
-        return _convert_numpy_to_dataframe(data)
+        return _convert_array_to_dataframe(data)
 
     # Fall back to existing to_dataframe logic for backward compatibility
     return to_dataframe(data)
@@ -284,17 +323,124 @@ def _normalize_data(data: Any, prefer_xarray: bool = True) -> Any:
 
 def normalize_data(data: Any, prefer_xarray: bool = True) -> Any:
     """
-    Public API for normalizing data.
+    Normalize plot-owned data, copying metadata without computing lazy arrays.
 
     Args:
         data: Input data of various types
-        prefer_xarray: If True, attempts to convert non-pandas/non-xarray objects to xarray.
-                      If False, returns pandas objects as-is and converts others to DataFrame.
+        prefer_xarray: Try xarray conversion for otherwise unrecognized data.
+                      Existing xarray objects remain native and lazy. Native
+                      Dask tables and arrays materialize as pandas DataFrames.
 
     Returns:
         Either an xarray DataArray, xarray Dataset, or pandas DataFrame
     """
-    return _normalize_data(data, prefer_xarray=prefer_xarray)
+    result = _normalize_data(data, prefer_xarray=prefer_xarray)
+    if isinstance(result, (xr.DataArray, xr.Dataset)):
+        return result.copy(deep=False)
+    if isinstance(result, pd.DataFrame):
+        return result.copy()
+    return result
+
+
+def is_dask(obj: Any) -> bool:
+    """Check if an object is a dask-backed array or xarray."""
+    if obj is None:
+        return False
+    try:
+        import dask.array as da
+
+        if isinstance(obj, da.Array):
+            return True
+        if hasattr(obj, "data") and isinstance(obj.data, da.Array):
+            return True
+        if hasattr(obj, "__dask_graph__") or (
+            hasattr(obj, "data") and hasattr(obj.data, "__dask_graph__")
+        ):
+            return True
+    except ImportError:
+        pass
+    return False
+
+
+def is_cubed(obj: Any) -> bool:
+    """Check if an object is a cubed-backed array or xarray."""
+    if obj is None:
+        return False
+    try:
+        import cubed
+
+        if isinstance(obj, cubed.Array):
+            return True
+        if hasattr(obj, "data") and isinstance(obj.data, cubed.Array):
+            return True
+    except ImportError:
+        pass
+    return False
+
+
+def is_lazy(obj: Any) -> bool:
+    """Check if an object is a lazy array (Dask or Cubed)."""
+    if obj is None:
+        return False
+    if hasattr(obj, "chunks") and obj.chunks is not None:
+        return True
+    if (
+        hasattr(obj, "data")
+        and hasattr(obj.data, "chunks")
+        and obj.data.chunks is not None
+    ):
+        return True
+    return is_dask(obj) or is_cubed(obj)
+
+
+def compute(*objs: Any) -> Any:
+    """Compute multiple lazy objects (xarray, dask, or cubed) simultaneously."""
+    if not objs:
+        return ()
+
+    valid_objs = [obj for obj in objs if obj is not None]
+    if not valid_objs:
+        return objs if len(objs) > 1 else objs[0]
+
+    # Check for Cubed
+    try:
+        import cubed
+
+        if any(
+            is_lazy(obj)
+            and (
+                isinstance(obj, cubed.Array)
+                or (hasattr(obj, "data") and isinstance(obj.data, cubed.Array))
+            )
+            for obj in valid_objs
+        ):
+            res = cubed.compute(*objs)
+            return res if len(objs) > 1 else res[0]
+    except ImportError:
+        pass
+
+    # Check for Dask
+    try:
+        import dask
+
+        if any(
+            is_dask(obj)
+            or (xr is not None and isinstance(obj, (xr.DataArray, xr.Dataset)))
+            for obj in valid_objs
+        ):
+            res = dask.compute(*objs)
+            return res if len(objs) > 1 else res[0]
+    except ImportError:
+        pass
+
+    # Generic fallback
+    results = []
+    for obj in objs:
+        if obj is not None and hasattr(obj, "compute"):
+            results.append(obj.compute())
+        else:
+            results.append(obj)
+    return tuple(results) if len(results) > 1 else results[0]
 
 
 def get_plot_kwargs(cmap: Any = None, norm: Any = None, **kwargs: Any) -> dict:
@@ -326,6 +472,12 @@ def get_plot_kwargs(cmap: Any = None, norm: Any = None, **kwargs: Any) -> dict:
 
     if norm is not None:
         kwargs["norm"] = norm
+
+    # If norm is present and not None, vmin and vmax should not be in kwargs
+    # for many matplotlib functions (e.g., scatter, imshow).
+    if kwargs.get("norm") is not None:
+        kwargs.pop("vmin", None)
+        kwargs.pop("vmax", None)
 
     return kwargs
 

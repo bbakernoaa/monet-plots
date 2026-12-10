@@ -3,6 +3,8 @@
 import matplotlib.pyplot as plt
 import numpy as np
 
+from .plot_utils import to_dataframe
+
 try:
     import cartopy.crs as ccrs
     import cartopy.feature as cfeature
@@ -298,7 +300,11 @@ def plot_quick_imshow(
     _add_colorbar(fig, ax, mesh, colorbar, cbar_label, cbar_inset)
 
     # Finalize
-    fig.tight_layout()
+    import warnings
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)
+        fig.tight_layout()
     _export_figure(fig, export_path, export_formats, dpi)
 
     return fig, ax
@@ -405,7 +411,11 @@ def plot_quick_map(
     _add_colorbar(fig, ax, mesh, colorbar, cbar_label, cbar_inset)
 
     # Finalize
-    fig.tight_layout()
+    import warnings
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)
+        fig.tight_layout()
     _export_figure(fig, export_path, export_formats, dpi)
 
     return fig, ax
@@ -511,7 +521,11 @@ def plot_quick_contourf(
     _add_colorbar(fig, ax, mesh, colorbar, cbar_label, cbar_inset)
 
     # Finalize
-    fig.tight_layout()
+    import warnings
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)
+        fig.tight_layout()
     _export_figure(fig, export_path, export_formats, dpi)
 
     return fig, ax
@@ -659,7 +673,7 @@ def plot_points_map(
 
     Parameters
     ----------
-    df : pandas.DataFrame
+    df : pandas.DataFrame or dask.dataframe.DataFrame
         DataFrame with longitude and latitude columns.
     lon_col, lat_col : str
         Column names for longitude and latitude.
@@ -694,6 +708,7 @@ def plot_points_map(
     -------
     fig, ax : matplotlib Figure and Axes
     """
+    df = to_dataframe(df)
     # Setup
     projection = _setup_map_projection(projection)
     map_kws = map_kws or {}
@@ -722,7 +737,11 @@ def plot_points_map(
         ax.set_title(title, fontsize=14, fontweight="bold")
 
     # Finalize
-    fig.tight_layout()
+    import warnings
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)
+        fig.tight_layout()
     _export_figure(fig, export_path, export_formats, dpi)
 
     return fig, ax
@@ -750,7 +769,7 @@ def plot_lines_map(
 
     Parameters
     ----------
-    df : pandas.DataFrame
+    df : pandas.DataFrame or dask.dataframe.DataFrame
         DataFrame with longitude and latitude columns.
     lon_col, lat_col : str
         Column names for longitude and latitude.
@@ -783,6 +802,7 @@ def plot_lines_map(
     -------
     fig, ax : matplotlib Figure and Axes
     """
+    df = to_dataframe(df)
     # Setup
     projection = _setup_map_projection(projection)
     map_kws = map_kws or {}
@@ -821,7 +841,11 @@ def plot_lines_map(
         ax.set_title(title, fontsize=14, fontweight="bold")
 
     # Finalize
-    fig.tight_layout()
+    import warnings
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)
+        fig.tight_layout()
     _export_figure(fig, export_path, export_formats, dpi)
 
     return fig, ax

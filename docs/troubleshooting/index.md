@@ -50,7 +50,7 @@ except ImportError as e:
 # Install specific optional dependencies
 pip install cartopy  # For geospatial plotting
 pip install xarray netcdf4  # For NetCDF support
-pip install seaborn pandas  # For enhanced plotting
+pip install pandas  # For tabular inputs
 pip install scipy  # For statistical functions
 ```
 
@@ -60,7 +60,6 @@ pip install scipy  # For statistical functions
 optional_deps = {
     'cartopy': 'Geospatial plotting',
     'xarray': 'NetCDF data handling',
-    'seaborn': 'Enhanced statistical plotting',
     'scipy': 'Advanced statistical functions'
 }
 
@@ -814,7 +813,7 @@ plot.save("notebook_plot.png")
 
 **Q3: How do I contribute to MONET Plots?**
 
-**A**: We welcome contributions! Please see our [contributing guidelines](../CONTRIBUTING.md) for details on reporting issues, suggesting features, or submitting code.
+**A**: We welcome contributions! Please see our [contributing guidelines](https://github.com/noaa-oar-arl/monet-plots/blob/main/CONTRIBUTING.md) for details on reporting issues, suggesting features, or submitting code.
 
 ### Technical Questions
 
@@ -822,7 +821,7 @@ plot.save("notebook_plot.png")
 
 **A**:
 **A**:
-- Python 3.7+
+- Python 3.11+
 - 512MB RAM minimum (1GB+ recommended)
 - 50MB disk space
 - Optional: cartopy for geospatial features, xarray for NetCDF support

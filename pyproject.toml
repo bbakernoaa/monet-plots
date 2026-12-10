@@ -10,15 +10,19 @@ authors = [
 ]
 description = "A scientific plotting library for MONET and MONETIO"
 readme = "README.md"
-requires-python = ">=3.10"
+license = {file = "LICENSE"}
+requires-python = ">=3.11"
 classifiers = [
     "Programming Language :: Python :: 3",
-    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "License :: OSI Approved :: Apache Software License",
     "Operating System :: OS Independent",
 ]
 dependencies = [
     "matplotlib",
-    "seaborn",
     "pandas",
     "cartopy",
     "xarray",
@@ -26,7 +30,7 @@ dependencies = [
     "numpy",
     "statsmodels",
     "dask",
-    "monet-stats @ git+https://github.com/bbakernoaa/monet-stats.git",
+    "monet-stats @ git+https://github.com/noaa-oar-arl/monet-stats.git@main",
     "flox",
 ]
 
@@ -35,6 +39,9 @@ dependencies = [
 "Bug Tracker" = "https://github.com/noaa-oar-arl/monet-plots/issues"
 
 [project.optional-dependencies]
+benchmark = [
+    "psutil>=5.9",
+]
 interactive = [
     "hvplot",
     "holoviews",
@@ -42,8 +49,10 @@ interactive = [
     "datashader",
 ]
 test = [
+    "dask[dataframe]",
     "pytest",
     "pytest-xdist",
+    "pytest-cov",
     "ruff",
 ]
 docs = [
@@ -63,3 +72,6 @@ where = ["src"]
 
 [tool.ruff]
 line-length = 88
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I"]

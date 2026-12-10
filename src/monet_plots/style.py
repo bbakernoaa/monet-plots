@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from contextlib import contextmanager
+from functools import wraps
+from inspect import signature
 from typing import Any
 
 import matplotlib.pyplot as plt
@@ -36,14 +39,23 @@ _wiley_style = {
     "axes.labelsize": 10,
     "axes.titlesize": 12,
     "axes.grid": True,
+    "axes.spines.top": False,
+    "axes.spines.right": False,
     "grid.linestyle": ":",
-    "grid.color": "gray",
+    "grid.color": "lightgray",
+    "grid.alpha": 0.7,
+    # Tick settings
+    "xtick.labelsize": 9,
+    "ytick.labelsize": 9,
+    "xtick.direction": "out",
+    "ytick.direction": "out",
     # Line settings
     "lines.linewidth": 1.5,
     "lines.markersize": 5,
     # Legend settings
     "legend.fontsize": 9,
     "legend.frameon": False,
+    "legend.borderpad": 0.4,
     # Figure settings
     "figure.figsize": (6, 4),
     "figure.dpi": 300,
@@ -192,6 +204,45 @@ _styles = {
     "default": {},  # Matplotlib default style
 }
 
+# These presets are also available as figure-local BasePlot styles.
+FIGURE_STYLES = {
+    "journal": {
+        "font.family": "DejaVu Sans",
+        "font.size": 8,
+        "axes.labelsize": 8,
+        "axes.titlesize": 9,
+        "legend.fontsize": 7,
+        "xtick.labelsize": 7,
+        "ytick.labelsize": 7,
+        "figure.figsize": (6.5, 4),
+        "figure.facecolor": "white",
+        "axes.facecolor": "white",
+        "axes.prop_cycle": plt.cycler(
+            color=["#0072B2", "#D55E00", "#009E73", "#CC79A7"]
+        )
+        + plt.cycler(linestyle=["-", "--", "-.", ":"]),
+        "savefig.bbox": "standard",
+        "savefig.dpi": 600,
+        "savefig.format": "pdf",
+        "pdf.fonttype": 42,
+        "axes.grid": False,
+    },
+    "operations": {},
+}
+FIGURE_STYLES["operations"] = {
+    **FIGURE_STYLES["journal"],
+    "font.size": 12,
+    "axes.labelsize": 12,
+    "axes.titlesize": 14,
+    "legend.fontsize": 10,
+    "xtick.labelsize": 10,
+    "ytick.labelsize": 10,
+    "figure.figsize": (10, 6),
+    "savefig.dpi": 150,
+    "savefig.format": "png",
+}
+_styles.update(FIGURE_STYLES)
+
 _current_style_name = "wiley"
 
 
@@ -272,3 +323,38 @@ def get_style_setting(key: str, default: Any = None) -> Any:
 
 # Expose wiley_style for direct import if needed for backward compatibility
 wiley_style = _wiley_style
+
+
+@contextmanager
+def style_context(context: str | None = None):
+    """Apply a named style temporarily, restoring rcParams and custom settings.
+
+    Use ``set_style`` for an intentional session-wide change. Plot objects use
+    this context so composing figures does not alter unrelated plots.
+    """
+    global _current_style_name
+    previous = _current_style_name
+    with plt.rc_context():
+        try:
+            if context is not None:
+                set_style(context)
+            yield
+        finally:
+            _current_style_name = previous
+
+
+def _scoped_plot_method(method):
+    """Scope plot lifecycle methods, including third-party BasePlot subclasses."""
+    sig = signature(method)
+
+    @wraps(method)
+    def wrapped(self, *args, **kwargs):
+        if method.__name__ == "__init__":
+            bound = sig.bind_partial(self, *args, **kwargs)
+            context = bound.arguments.get("style", kwargs.get("style", "wiley"))
+        else:
+            context = getattr(self, "_style", None)
+        with style_context(context):
+            return method(self, *args, **kwargs)
+
+    return wrapped

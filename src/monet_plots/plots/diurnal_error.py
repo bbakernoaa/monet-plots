@@ -3,15 +3,16 @@
 
 from __future__ import annotations
 
+from calendar import day_abbr, month_abbr
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import pandas as pd
-import seaborn as sns
 import xarray as xr
 
-from ..plot_utils import _update_history, normalize_data
-from .base import BasePlot
+from ..plot_utils import _update_history, compute, is_lazy, normalize_data
+from ._heatmap import draw_heatmap
+from .base import BasePlot, figure_style
 
 if TYPE_CHECKING:
     import holoviews as hv
@@ -64,29 +65,32 @@ class DiurnalErrorPlot(BasePlot):
 
     def __init__(
         self,
-        data: Any,
-        obs_col: str,
-        mod_col: str,
+        data: Any = None,
+        var1: str = None,
+        var2: str = None,
         *,
         time_col: str = "time",
         second_dim: str = "month",
         metric: str = "bias",
-        fig: matplotlib.figure.Figure | None = None,
-        ax: matplotlib.axes.Axes | None = None,
+        fig: "matplotlib.figure.Figure | None" = None,
+        ax: "matplotlib.axes.Axes | None" = None,
+        df: Any = None,
+        obs_col: str = None,  # legacy alias
+        mod_col: str = None,  # legacy alias
         **kwargs: Any,
     ) -> None:
         """
-        Initialize Diurnal Error Plot.
+        Initialize Diurnal Error Plot (Unified API).
 
         Parameters
         ----------
         data : Any
             Input data. Can be a pandas DataFrame, xarray DataArray,
             xarray Dataset, or dask-backed object.
-        obs_col : str
-            Column/variable name for observations.
-        mod_col : str
-            Column/variable name for model values.
+        var1 : str
+            Name of the first variable (e.g., observations).
+        var2 : str
+            Name of the second variable (e.g., model/forecast).
         time_col : str, optional
             Dimension/column name for timestamp, by default "time".
         second_dim : str, optional
@@ -98,15 +102,22 @@ class DiurnalErrorPlot(BasePlot):
             Existing figure object, by default None.
         ax : matplotlib.axes.Axes, optional
             Existing axes object, by default None.
+        df : Any, optional
+            Deprecated alias for ``data``.
+        obs_col : str, optional
+            Legacy alias for var1.
+        mod_col : str, optional
+            Legacy alias for var2.
         **kwargs : Any
             Additional arguments passed to BasePlot.
         """
         super().__init__(fig=fig, ax=ax, **kwargs)
 
-        # Normalize data to Xarray if possible
+        if df is not None and data is None:
+            data = df
         self.data = normalize_data(data)
-        self.obs_col = obs_col
-        self.mod_col = mod_col
+        self.var1 = var1 or obs_col
+        self.var2 = var2 or mod_col
         self.time_col = time_col
         self.second_dim = second_dim
         self.metric = metric
@@ -137,13 +148,13 @@ class DiurnalErrorPlot(BasePlot):
         if isinstance(ds, xr.Dataset):
             # Calculate individual error/bias lazily
             if self.metric == "bias":
-                val = ds[self.mod_col] - ds[self.obs_col]
+                val = ds[self.var2] - ds[self.var1]
                 val.name = "bias"
-                msg = "Calculated diurnal bias"
+                msg = f"Calculated diurnal bias ({self.var2} - {self.var1})"
             elif self.metric == "error":
-                val = np.abs(ds[self.mod_col] - ds[self.obs_col])
+                val = np.abs(ds[self.var2] - ds[self.var1])
                 val.name = "error"
-                msg = "Calculated diurnal absolute error"
+                msg = f"Calculated diurnal absolute error ({self.var2} - {self.var1})"
             else:
                 raise ValueError("metric must be 'bias' or 'error'")
 
@@ -162,7 +173,10 @@ class DiurnalErrorPlot(BasePlot):
                 self.second_label = "Date"
             else:
                 if self.second_dim in ds.coords or self.second_dim in ds.data_vars:
-                    val = val.assign_coords(second_val=ds[self.second_dim])
+                    labels = ds[self.second_dim]
+                    if is_lazy(labels):
+                        labels = compute(labels)
+                    val = val.assign_coords(second_val=labels)
                     self.second_label = self.second_dim
                 else:
                     raise ValueError(
@@ -212,7 +226,7 @@ class DiurnalErrorPlot(BasePlot):
                 df["second_val"] = df[self.time_col].dt.month
                 self.second_label = "Month"
             elif self.second_dim == "dayofweek":
-                df["second_val"] = df[self.time_col].dt.dayofweek
+                df["second_val"] = df[self.time_col].dt.day_of_week
                 self.second_label = "Day of Week"
             elif self.second_dim == "date":
                 df["second_val"] = df[self.time_col].dt.date
@@ -222,17 +236,17 @@ class DiurnalErrorPlot(BasePlot):
                 self.second_label = self.second_dim
 
             if self.metric == "bias":
-                df["val"] = df[self.mod_col] - df[self.obs_col]
+                df["val"] = df[self.var2] - df[self.var1]
                 metric_name = "bias"
-                msg = "Calculated diurnal bias"
+                msg = f"Calculated diurnal bias ({self.var2} - {self.var1})"
             elif self.metric == "error":
-                df["val"] = np.abs(df[self.mod_col] - df[self.obs_col])
+                df["val"] = np.abs(df[self.var2] - df[self.var1])
                 metric_name = "error"
-                msg = "Calculated diurnal absolute error"
+                msg = f"Calculated diurnal absolute error ({self.var2} - {self.var1})"
             else:
-                df["val"] = df[self.mod_col]
+                df["val"] = df[self.var2]
                 metric_name = "value"
-                msg = "Calculated diurnal values"
+                msg = f"Calculated diurnal values ({self.var2})"
 
             pivot = df.pivot_table(
                 index="second_val", columns="hour", values="val", aggfunc="mean"
@@ -248,7 +262,10 @@ class DiurnalErrorPlot(BasePlot):
             )
             self.aggregated = _update_history(self.aggregated, msg)
 
-    def plot(self, cmap: str = "RdBu_r", **kwargs: Any) -> matplotlib.axes.Axes:
+    @figure_style
+    def plot(
+        self, cmap: str = "RdBu_r", *, reference_label: str | None = None, **kwargs: Any
+    ) -> matplotlib.axes.Axes:
         """
         Generate the diurnal error heatmap (Track A: Static).
 
@@ -256,8 +273,10 @@ class DiurnalErrorPlot(BasePlot):
         ----------
         cmap : str, optional
             Colormap to use, by default "RdBu_r".
+        reference_label : str, optional
+            Display name for the observed reference in the color scale.
         **kwargs : Any
-            Additional arguments passed to sns.heatmap.
+            Heatmap options such as annot, fmt, mask, and cbar_kws.
 
         Returns
         -------
@@ -274,20 +293,56 @@ class DiurnalErrorPlot(BasePlot):
 
         # Compute the aggregated data for plotting
         data_to_plot = self.aggregated
-        if hasattr(data_to_plot.data, "chunks"):
-            data_to_plot = data_to_plot.compute()
+        if is_lazy(data_to_plot):
+            data_to_plot = compute(data_to_plot)
 
-        # Convert to DataFrame for Seaborn
-        plot_df = data_to_plot.to_pandas()
+        values = data_to_plot.to_numpy()
+        hours = data_to_plot["hour"].to_numpy()
+        periods = data_to_plot["second_val"].to_numpy()
 
-        sns.heatmap(
-            plot_df,
-            ax=self.ax,
+        is_bias = self.metric == "bias"
+        if is_bias and not any(
+            key in kwargs for key in ("vmin", "vmax", "norm", "robust")
+        ):
+            finite = values[np.isfinite(values)]
+            span = float(np.max(np.abs(finite))) if finite.size else 0
+            kwargs.update(vmin=-(span or 1), vmax=span or 1)
+        ref = reference_label or self.var1
+        label = (
+            f"Bias (model − {ref})"
+            if is_bias
+            else f"{self.metric.capitalize()} vs {ref}"
+        )
+        options = {"label": label, **kwargs.pop("cbar_kws", {})}
+        annotate_hours = "xticklabels" not in kwargs
+        annotate_periods = "yticklabels" not in kwargs
+        draw_heatmap(
+            self.ax,
+            values,
+            xlabels=hours,
+            ylabels=periods,
             cmap=cmap,
-            center=0 if self.metric == "bias" else None,
+            center=0 if is_bias else None,
+            cbar_kws=options,
             **kwargs,
         )
 
+        if annotate_hours:
+            positions = np.flatnonzero(hours % 4 == 0)
+            if not positions.size:
+                positions = np.arange(len(hours))
+            self.ax.set_xticks(
+                positions + 0.5,
+                [f"{hour:02d}:00" for hour in hours[positions]],
+                rotation=0,
+            )
+        if annotate_periods and self.second_dim in ("month", "dayofweek"):
+            names = month_abbr if self.second_dim == "month" else day_abbr
+            self.ax.set_yticks(
+                np.arange(len(periods)) + 0.5,
+                [names[int(value)] for value in periods],
+                rotation=0,
+            )
         self.ax.set_xlabel("Hour of Day")
         self.ax.set_ylabel(self.second_label)
         self.ax.set_title(f"Diurnal {self.metric.capitalize()}")
