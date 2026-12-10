@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 import xarray as xr
+from matplotlib.colors import Normalize
 
 from ..colorbars import get_discrete_scale
 from ..geo import (
@@ -12,7 +13,13 @@ from ..geo import (
     validate_data_crs,
     variable_label,
 )
-from ..plot_utils import _update_history, get_plot_kwargs, normalize_data
+from ..plot_utils import (
+    _update_history,
+    coarsen_for_display,
+    get_plot_kwargs,
+    is_dask,
+    normalize_data,
+)
 from .spatial import SpatialPlot
 
 if TYPE_CHECKING:
@@ -191,6 +198,10 @@ class SpatialImshowPlot(SpatialPlot):
         add_colorbar = options.pop("add_colorbar", True)
         cbar_kwargs = options.pop("cbar_kwargs", {})
         image_extent = options.pop("image_extent", None)
+        field = None
+        display_field = None
+        coarsened = False
+        values: Any = None
         if self.gridobj is not None:
             if image_extent is None:
                 lon = self.gridobj.variables["LON"]
@@ -205,14 +216,64 @@ class SpatialImshowPlot(SpatialPlot):
         else:
             field = grid_data(self.modelvar, self.lon_coord, self.lat_coord)
             if image_extent is None:
+                # Compute the extent from the ORIGINAL field, before any
+                # display coarsening, to preserve georeferencing exactly.
                 image_extent = raster_extent(field, self.lon_coord, self.lat_coord)
-            values = field.values
+            display_field = coarsen_for_display(field)
+            coarsened = display_field is not field
+            # ``values`` is materialized below, once the colour-scale needs
+            # are known, so only the display-size array is ever computed.
         if "extent" not in options and self._requested_extent is None:
             self.ax.set_extent(image_extent, crs=self.data_crs)
         options = self.add_features(**options)
         options.setdefault("origin", "lower")
         options.setdefault("transform", self.data_crs)
         options.setdefault("cmap", "viridis")
+        if field is not None:
+            # Block means attenuate extrema, so when coarsening triggered
+            # and the user supplied no colour limits, derive them from the
+            # ORIGINAL field (bundled with the display compute) instead of
+            # letting matplotlib autoscale from the coarsened values.
+            # get_discrete_scale only falls back to nanmin/nanmax of its
+            # input when vmin/vmax is None, so passing the original extrema
+            # as vmin/vmax preserves its levels exactly.
+            need_orig_range = False
+            if coarsened and options.get("norm") is None:
+                if self.discrete:
+                    need_orig_range = (
+                        options.get("vmin") is None or options.get("vmax") is None
+                    )
+                else:
+                    need_orig_range = (
+                        options.get("vmin") is None and options.get("vmax") is None
+                    )
+            orig_min: float | None = None
+            orig_max: float | None = None
+            if need_orig_range and is_dask(field):
+                import dask
+
+                display_computed, min_computed, max_computed = dask.compute(
+                    display_field,
+                    field.min(skipna=True),
+                    field.max(skipna=True),
+                )
+                values = display_computed.values
+                orig_min = float(min_computed)
+                orig_max = float(max_computed)
+            elif need_orig_range:
+                values = display_field.compute().values
+                orig_min = float(field.min(skipna=True))
+                orig_max = float(field.max(skipna=True))
+            else:
+                values = display_field.values
+            if need_orig_range:
+                if self.discrete:
+                    if options.get("vmin") is None:
+                        options["vmin"] = orig_min
+                    if options.get("vmax") is None:
+                        options["vmax"] = orig_max
+                elif orig_min == orig_min and orig_max == orig_max:  # not NaN
+                    options["norm"] = Normalize(vmin=orig_min, vmax=orig_max)
         if self.discrete and options.get("norm") is None:
             options["cmap"], options["norm"] = get_discrete_scale(
                 values,

@@ -40,6 +40,46 @@ def _numeric_vector(values):
     return np.asarray(values, dtype=float)
 
 
+# Above this many samples, gaussian_kde evaluation dominates plotting cost:
+# scipy evaluates every sample on every grid point, i.e. O(n_samples *
+# n_grid) operations and a comparably large temporary. 200,000 samples is
+# far more than needed to determine a KDE's shape and bandwidth to plotting
+# accuracy, while still keeping a single evaluation fast.
+_KDE_MAX_SAMPLES = 200_000
+
+
+def _limit_sample(values, weights=None, max_samples=None):
+    """Stride-subsample ``values`` (and ``weights``) to ``max_samples``.
+
+    ``values`` is either 1-D, with samples along axis 0, or 2-D, with
+    samples along axis 1, as passed internally to ``gaussian_kde``. Samples
+    at or below the cap are returned unchanged (the same objects). Above the
+    cap an evenly spaced stride, ``ceil(n / max_samples)``, is taken with no
+    randomness, so the result is deterministic and preserves the sample
+    distribution (and ordering, when the input is ordered) for any input.
+    """
+    if max_samples is None:
+        max_samples = _KDE_MAX_SAMPLES
+    if max_samples <= 0:
+        raise ValueError("max_samples must be positive")
+    values = np.asarray(values)
+    if values.ndim == 1:
+        n_samples = values.shape[0]
+    elif values.ndim == 2:
+        n_samples = values.shape[1]
+    else:
+        raise ValueError("values must be one- or two-dimensional")
+    if weights is not None and len(weights) != n_samples:
+        raise ValueError("weights must match the number of samples")
+    if n_samples <= max_samples:
+        return values, weights
+    stride = -(-n_samples // max_samples)
+    limited = values[:, ::stride] if values.ndim == 2 else values[::stride]
+    if weights is not None:
+        weights = np.asarray(weights)[::stride]
+    return limited, weights
+
+
 class KDEPlot(BasePlot):
     """Draw a univariate KDE or bivariate probability contours.
 
@@ -104,6 +144,16 @@ class KDEPlot(BasePlot):
         contour `levels` give probability proportions between zero and one.
         Palettes accept Matplotlib colormap names, colors, or group-to-color
         mappings. Extra drawing options use Matplotlib artist keywords.
+
+        Very large samples are capped deterministically: when a group's (or
+        the pooled common-grid) finite sample exceeds `_KDE_MAX_SAMPLES`
+        (200,000), an evenly spaced stride subsample of that size is fitted
+        instead, with weights strided identically. This is needed because
+        `gaussian_kde` evaluation costs O(n_samples * n_grid); it uses no
+        randomness, preserves the distribution shape, and the bandwidth
+        follows SciPy's convention applied to the subsample. Support ranges
+        and group masses still come from the full finite sample, so they are
+        unchanged apart from the subsample's bandwidth.
         """
         x = self.var1 if x is None else x
         y = self.var2 if y is None else y
@@ -231,16 +281,23 @@ class KDEPlot(BasePlot):
                 and group_weights.sum() == 0
             ):
                 raise ValueError("weights must have positive sum")
+            # Mass comes from the full sample (values/weights above are
+            # already finite-filtered); only the O(n_samples * n_grid) KDE
+            # fit below is capped, so common-norm group proportions are
+            # preserved when different groups are capped by different factors.
+            mass = values.shape[1] if group_weights is None else group_weights.sum()
+            # Cap before constructing gaussian_kde; see _limit_sample.
+            kde_values, kde_weights = _limit_sample(values, group_weights)
             try:
-                kde = gaussian_kde(values, bw_method=bw_method, weights=group_weights)
+                kde = gaussian_kde(kde_values, bw_method=bw_method, weights=kde_weights)
             except (ValueError, np.linalg.LinAlgError):
-                insufficient = values.shape[1] <= dimensions
-                constant = values.size and np.any(np.ptp(values, axis=1) == 0)
+                insufficient = kde_values.shape[1] <= dimensions
+                constant = kde_values.size and np.any(np.ptp(kde_values, axis=1) == 0)
                 if not (insufficient or constant):
                     # A linear relation can make the joint covariance singular.
                     if (
                         np.linalg.matrix_rank(
-                            values - values.mean(axis=1, keepdims=True)
+                            kde_values - kde_values.mean(axis=1, keepdims=True)
                         )
                         == dimensions
                     ):
@@ -251,13 +308,18 @@ class KDEPlot(BasePlot):
                     )
                 continue
             kde.set_bandwidth(kde.factor * bw_adjust)
-            mass = values.shape[1] if group_weights is None else group_weights.sum()
+            # Store the full values: _support only needs their (cheap)
+            # min/max, which the stride subsample could otherwise truncate.
             fitted.append((group, values, kde, mass))
 
         shared = None
         if fitted and not joint and (common_grid or multiple != "layer"):
             pooled = np.concatenate([values for _, values, _, _ in fitted], axis=1)
-            kde = gaussian_kde(pooled, bw_method=bw_method)
+            # Same cap as the per-group fits, applied to the pooled sample;
+            # the pooled KDE is only used for support widths, while the
+            # support range itself still uses the full pooled min/max.
+            pooled_values, _ = _limit_sample(pooled)
+            kde = gaussian_kde(pooled_values, bw_method=bw_method)
             kde.set_bandwidth(kde.factor * bw_adjust)
             shared = _support(kde, pooled, cut, bounds, gridsize)
 

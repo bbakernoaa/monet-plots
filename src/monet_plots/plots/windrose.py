@@ -13,6 +13,25 @@ if t.TYPE_CHECKING:
     from matplotlib.axes import Axes
 
 
+def _histogram2d_block(wd_block, ws_block, dir_edges, speed_edges):
+    """Reduce one aligned block pair to 2D histogram counts."""
+    if wd_block.size == 0 or ws_block.size == 0:
+        return np.zeros((len(dir_edges) - 1, len(speed_edges) - 1))
+    counts, _, _ = np.histogram2d(
+        np.ravel(wd_block),
+        np.ravel(ws_block),
+        bins=[dir_edges, speed_edges],
+    )
+    return counts
+
+
+def _merge_histogram_counts(parts):
+    """Sum partial histograms; counts are integer-valued, so this is exact."""
+    if len(parts) == 1:
+        return parts[0]
+    return np.sum(parts, axis=0)
+
+
 class Windrose(BasePlot):
     """Windrose plot class for static and interactive visualizations."""
 
@@ -79,11 +98,75 @@ class Windrose(BasePlot):
 
             if is_dask(self.wd) or is_dask(self.ws):
                 import dask.array as da
+                from dask import delayed
 
-                h, _, _ = da.histogram2d(
-                    wd_data, ws_data, bins=[dir_edges, speed_edges]
-                )
-                h = compute(h)
+                # Ravel first to preserve the pairing semantics of
+                # histogram2d on the flattened inputs, then align chunks
+                # so wd/ws blocks line up 1:1 for delayed zip.
+                wd_flat = wd_data.ravel()
+                ws_flat = ws_data.ravel()
+
+                wd_is_dask = isinstance(wd_flat, da.Array)
+                ws_is_dask = isinstance(ws_flat, da.Array)
+
+                if wd_flat.size == ws_flat.size:
+                    # Rechunk ws to wd's chunks; if wd is the eager side,
+                    # convert it to ws's dask chunks instead.
+                    canonical_chunks = None
+                    if wd_is_dask:
+                        canonical_chunks = wd_flat.chunks
+                    elif ws_is_dask:
+                        canonical_chunks = ws_flat.chunks
+                    if canonical_chunks is not None:
+                        if not wd_is_dask:
+                            wd_flat = da.from_array(
+                                np.asarray(wd_flat), chunks=canonical_chunks
+                            )
+                        if not ws_is_dask:
+                            ws_flat = da.from_array(
+                                np.asarray(ws_flat), chunks=canonical_chunks
+                            )
+                        elif ws_flat.chunks != wd_flat.chunks:
+                            ws_flat = ws_flat.rechunk(wd_flat.chunks)
+                    else:
+                        wd_flat, ws_flat = da.broadcast_arrays(wd_flat, ws_flat)
+                else:
+                    # Flattening left different lengths (e.g. a size-1 side);
+                    # broadcast 1-D arrays, then align ws chunks to wd.
+                    if not wd_is_dask:
+                        wd_flat = da.from_array(np.asarray(wd_flat))
+                    if not ws_is_dask:
+                        ws_flat = da.from_array(np.asarray(ws_flat))
+                    wd_flat, ws_flat = da.broadcast_arrays(wd_flat, ws_flat)
+                    if ws_flat.chunks != wd_flat.chunks:
+                        ws_flat = ws_flat.rechunk(wd_flat.chunks)
+
+                if wd_flat.size == 0:
+                    h = np.zeros((len(dir_edges) - 1, len(speed_edges) - 1))
+                else:
+                    blocks = zip(
+                        wd_flat.to_delayed().ravel(),
+                        ws_flat.to_delayed().ravel(),
+                        strict=True,
+                    )
+                    partials = [
+                        delayed(_histogram2d_block)(
+                            wd_block, ws_block, dir_edges, speed_edges
+                        )
+                        for wd_block, ws_block in blocks
+                    ]
+                    # Bound fan-in and keep raw block outputs out of the
+                    # final compute result (cf. _lazy_bin_summary).
+                    while len(partials) > 1:
+                        partials = [
+                            delayed(_merge_histogram_counts)(partials[i : i + 8])
+                            for i in range(0, len(partials), 8)
+                        ]
+                    h = (
+                        partials[0].compute()
+                        if partials
+                        else np.zeros((len(dir_edges) - 1, len(speed_edges) - 1))
+                    )
             else:
                 wd_eager, ws_eager = compute(wd_data, ws_data)
                 h, _, _ = np.histogram2d(

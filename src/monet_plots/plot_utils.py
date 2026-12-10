@@ -443,6 +443,63 @@ def compute(*objs: Any) -> Any:
     return tuple(results) if len(results) > 1 else results[0]
 
 
+def coarsen_for_display(field: Any, max_dim: int = 2048) -> Any:
+    """Block-mean coarsen a field's last two dimensions for display only.
+
+    This is a display-only aggregation: the input field is never modified
+    and the returned object is a new (still lazy, for lazy inputs) field
+    whose last two dimensions are reduced by integer block-mean factors
+    ``ceil(size / max_dim)`` per dimension, so each coarsened dimension is
+    at most ``max_dim`` long. Fields whose last two dimensions already fit
+    within ``max_dim`` (including fields with fewer than two dimensions)
+    are returned unchanged (the identical object).
+
+    Block means attenuate extrema: a single-pixel minimum or maximum is
+    averaged with its neighbours, so the coarsened field's range is
+    narrower than the original field's range. Callers that need colour
+    limits matching the original data must compute them from the original
+    field, not from the coarsened result. Incomplete trailing blocks are
+    padded and averaged over their valid (non-NaN) cells
+    (``boundary="pad"`` with ``skipna=True``), so edge cells are retained
+    rather than dropped. Coordinates of the result are block averages;
+    callers should retain georeferencing (e.g. an image extent) computed
+    from the original field.
+
+    Parameters
+    ----------
+    field : xarray.DataArray or xarray.Dataset
+        Field to coarsen along its last two dimensions.
+    max_dim : int, default 2048
+        Maximum permitted length of each of the last two dimensions.
+
+    Returns
+    -------
+    xarray.DataArray or xarray.Dataset
+        The original field unchanged, or a new block-mean coarsened field.
+    """
+    if max_dim < 1:
+        raise ValueError(f"max_dim must be at least 1, got {max_dim}")
+    if xr is None:
+        return field
+    if isinstance(field, xr.DataArray):
+        dims, shape = field.dims, field.shape
+    elif isinstance(field, xr.Dataset) and field.data_vars:
+        reference = field[next(iter(field.data_vars))]
+        dims, shape = reference.dims, reference.shape
+    else:
+        return field
+    if len(shape) < 2 or max(shape[-2:]) <= max_dim:
+        return field
+    factors = {}
+    for dim, size in zip(dims[-2:], shape[-2:], strict=True):
+        factor = -(-size // max_dim)  # ceil(size / max_dim)
+        if factor > 1:
+            factors[dim] = factor
+    if not factors:
+        return field
+    return field.coarsen(factors, boundary="pad").mean(skipna=True)
+
+
 def get_plot_kwargs(cmap: Any = None, norm: Any = None, **kwargs: Any) -> dict:
     """
     Helper to prepare keyword arguments for plotting functions.

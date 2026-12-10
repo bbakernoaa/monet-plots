@@ -28,7 +28,20 @@ def _summarize_bins(partition, edges):
     )
 
 
-def _summarize_array_chunk(edges, forecast, event, group=0):
+def _empty_bin_summary(group_values):
+    return pd.DataFrame(
+        {
+            "count": np.empty(0, dtype=np.int64),
+            "forecast": np.empty(0, dtype=np.float64),
+            "event": np.empty(0, dtype=np.int64),
+        },
+        index=pd.MultiIndex.from_arrays(
+            [group_values, np.empty(0, dtype=np.int64)], names=["group", "bin"]
+        ),
+    )
+
+
+def _summarize_array_chunk_fallback(edges, forecast, event, group):
     rows = pd.DataFrame(
         {
             "forecast": np.ravel(forecast),
@@ -39,7 +52,89 @@ def _summarize_array_chunk(edges, forecast, event, group=0):
     return _summarize_bins(rows, edges)
 
 
+def _is_missing_group(value):
+    if value is None:
+        return True
+    result = pd.isna(value)
+    return bool(result) if np.ndim(result) == 0 else False
+
+
+def _summarize_array_chunk(edges, forecast, event, group=0):
+    forecast = np.ravel(forecast)
+    event = np.ravel(event)
+    if forecast.dtype.kind not in "fiub" or event.dtype.kind not in "fiub":
+        return _summarize_array_chunk_fallback(edges, forecast, event, group)
+
+    n_bins = len(edges) - 1
+    # Reduce each chunk with bincount instead of a pandas frame/groupby: with
+    # many threaded workers the per-chunk pandas copies dominate peak RSS.
+    valid = forecast >= 0
+    valid &= forecast <= 1
+    valid &= (event == 0) | (event == 1)
+
+    scalar_group = np.ndim(group) == 0
+    if scalar_group:
+        if _is_missing_group(group) or not valid.any():
+            return _empty_bin_summary(np.asarray(group).reshape(-1)[:0])
+        codes = uniques = None
+    else:
+        group = np.ravel(group)
+        if not valid.any():
+            return _empty_bin_summary(group[:0])
+        try:
+            codes, uniques = pd.factorize(group, sort=True)
+        except (TypeError, ValueError):
+            return _summarize_array_chunk_fallback(edges, forecast, event, group)
+        valid &= codes >= 0
+        if not valid.any():
+            return _empty_bin_summary(np.asarray(uniques)[:0])
+
+    forecast_valid = forecast[valid]
+    event_valid = event[valid]
+    # Half-open bins include their lower edge, with 1 in the final bin.
+    bins = np.searchsorted(edges, forecast_valid, side="right")
+    bins -= 1
+    np.minimum(bins, n_bins - 1, out=bins)
+    if scalar_group:
+        flat = bins
+        n_slots = n_bins
+    else:
+        flat = bins + codes[valid] * n_bins
+        n_slots = len(uniques) * n_bins
+
+    counts = np.bincount(flat, minlength=n_slots)
+    forecast_sums = np.bincount(
+        flat, weights=forecast_valid.astype(np.float64, copy=False), minlength=n_slots
+    )
+    event_sums = np.bincount(
+        flat, weights=event_valid.astype(np.float64, copy=False), minlength=n_slots
+    ).astype(np.int64, copy=False)
+
+    occupied = np.flatnonzero(counts)
+    if scalar_group:
+        groups = [group] * len(occupied)
+        occupied_bins = occupied
+    else:
+        groups = np.asarray(uniques)[occupied // n_bins]
+        occupied_bins = occupied % n_bins
+    return pd.DataFrame(
+        {
+            "count": counts[occupied],
+            "forecast": forecast_sums[occupied],
+            "event": event_sums[occupied],
+        },
+        index=pd.MultiIndex.from_arrays(
+            [groups, occupied_bins], names=["group", "bin"]
+        ),
+    )
+
+
 def _summarize_dataframe_partition(partition, columns, edges):
+    series = [partition[columns[0]], partition[columns[1]]]
+    if len(columns) == 3:
+        series.append(partition[columns[2]])
+    if all(isinstance(column.dtype, np.dtype) for column in series):
+        return _summarize_array_chunk(edges, *(column.to_numpy() for column in series))
     return _summarize_bins(
         pd.DataFrame(
             {
