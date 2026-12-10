@@ -497,7 +497,12 @@ def coarsen_for_display(field: Any, max_dim: int = 2048) -> Any:
             factors[dim] = factor
     if not factors:
         return field
-    return field.coarsen(factors, boundary="pad").mean(skipna=True)
+    try:
+        return field.coarsen(factors, boundary="pad").mean(skipna=True)
+    except TypeError:
+        # Older xarray: DataArrayCoarsen.mean() takes no ``skipna`` argument
+        # and always skips NaNs, which matches the behaviour requested here.
+        return field.coarsen(factors, boundary="pad").mean()
 
 
 def get_plot_kwargs(cmap: Any = None, norm: Any = None, **kwargs: Any) -> dict:
