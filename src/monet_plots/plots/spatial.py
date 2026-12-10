@@ -368,7 +368,26 @@ class SpatialPlot(BasePlot):
 
     @staticmethod
     def _ensure_monotonic(data: Any, lon_name: str, lat_name: str) -> Any:
-        """Sort independent grid axes while preserving station and curvilinear grids."""
+        """Sort independent grid axes while preserving station and curvilinear grids.
+
+        Xarray data is delegated to :func:`monet_plots.geo.ordered_grid`.
+        Tabular (pandas-like) data is sorted by latitude then longitude when
+        those columns are descending, matching the fork's behaviour for
+        DataFrame inputs to scatter-style plots.
+        """
+        if hasattr(data, "sortby"):
+            return ordered_grid(data, lon_name, lat_name)
+        if hasattr(data, "sort_values"):
+            result = data
+            for name in (lat_name, lon_name):
+                try:
+                    values = result[name]
+                    first, last = values.iloc[0], values.iloc[-1]
+                    if len(values) and first > last:
+                        result = result.sort_values(name)
+                except (AttributeError, KeyError, IndexError, TypeError, ValueError):
+                    continue
+            return result
         return ordered_grid(data, lon_name, lat_name)
 
     @staticmethod
@@ -579,6 +598,10 @@ class SpatialTrack(SpatialPlot):
         kwargs = {**self._plot_defaults, **kwargs}
         add_colorbar = kwargs.pop("add_colorbar", False)
         cbar_kwargs = kwargs.pop("cbar_kwargs", {})
+        # NOTE: the fork passed lazy xarray objects straight to scatter.
+        # Upstream instead materializes one render subset here (single
+        # batched dask graph, source data stays lazy); the merged tests
+        # assert that behaviour, so it is retained over the fork's.
         render_data = self._spatial_render_data(
             self.data, self.lon_coord, self.lat_coord
         )

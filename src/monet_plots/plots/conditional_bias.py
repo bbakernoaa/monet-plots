@@ -54,12 +54,16 @@ class ConditionalBiasPlot(BasePlot):
         # Support legacy aliases
         self.var1 = var1 or obs_col
         self.var2 = var2 or fcst_col
+        self.obs_col = self.var1
+        self.fcst_col = self.var2
 
     def plot(
         self,
         data: Optional[Any] = None,
         var1: Optional[str] = None,
         var2: Optional[str] = None,
+        obs_col: Optional[str] = None,
+        fcst_col: Optional[str] = None,
         n_bins: int = 10,
         label: str = "Model",
         label_col: Optional[str] = None,
@@ -96,8 +100,8 @@ class ConditionalBiasPlot(BasePlot):
             raise ValueError("No data provided.")
 
         # Backward-compatible aliases expected by existing tests/users.
-        obs_col = kwargs.pop("obs_col", None)
-        fcst_col = kwargs.pop("fcst_col", None)
+        obs_col = obs_col or kwargs.pop("obs_col", None)
+        fcst_col = fcst_col or kwargs.pop("fcst_col", None)
 
         # Allow override of var1/var2 at plot time
         var1 = var1 or obs_col or self.var1
@@ -221,6 +225,10 @@ class ConditionalBiasPlot(BasePlot):
         plot_data = normalize_data(data) if data is not None else self.data
         if plot_data is None:
             raise ValueError("No data provided.")
+
+        # Accept the unified var1/var2 names as aliases for obs_col/fcst_col.
+        obs_col = obs_col or kwargs.pop("var1", None) or getattr(self, "var1", None)
+        fcst_col = fcst_col or kwargs.pop("var2", None) or getattr(self, "var2", None)
 
         if label_col:
 

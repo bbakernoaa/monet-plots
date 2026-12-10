@@ -349,6 +349,7 @@ class TimeSeriesStatsPlot(BasePlot):
         if df is not None and data is None:
             data = df
         self.data = normalize_data(data)
+        self.df = self.data
         self.var1 = var1 or col1
         self.col1 = self.var1
         if var2 is not None:
@@ -629,6 +630,7 @@ class TimeSeriesErrorBarPlot(BasePlot):
         if df is not None and data is None:
             data = df
         self.data = normalize_data(data, prefer_xarray=False)
+        self.df = self.data
         self.x = x
         self.y = [y] if isinstance(y, str) else list(y)
         self.yerr = (

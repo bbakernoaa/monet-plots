@@ -131,7 +131,10 @@ class SpatialOverlayPlot(SpatialPlot):
         nlevels : int
             Number of levels for contourf.
         obs_kws : dict, optional
-            Matplotlib scatter options for observation markers.
+            Matplotlib scatter options for observation markers. Flat
+            scatter-only keywords (``s``, ``marker``, ``edgecolor``,
+            ``linewidth``) passed directly to ``plot`` are also routed
+            to the markers for compatibility with the fork API.
         **kwargs : Any
             Additional arguments for the gridded plot.
         """
@@ -151,6 +154,24 @@ class SpatialOverlayPlot(SpatialPlot):
         add_colorbar = options.pop("add_colorbar", True)
         cbar_kwargs = options.pop("cbar_kwargs", {})
         obs_crs = options.pop("obs_crs", ccrs.PlateCarree())
+        # Fork-era flat scatter kwargs (e.g. ``s=``, ``edgecolor=``,
+        # ``linewidth=``, ``marker=`` passed to ``plot``) target the
+        # observation markers, not the gridded renderer, which would
+        # reject them. Route them into the marker options; an explicit
+        # ``obs_kws`` entry still wins.
+        flat_marker_kws = {
+            key: options.pop(key)
+            for key in list(options)
+            if key in {"s", "marker", "edgecolor", "linewidth"}
+        }
+        if "edgecolor" in flat_marker_kws:
+            flat_marker_kws.setdefault(
+                "edgecolors", flat_marker_kws.pop("edgecolor")
+            )
+        if "linewidth" in flat_marker_kws:
+            flat_marker_kws.setdefault(
+                "linewidths", flat_marker_kws.pop("linewidth")
+            )
         model = (
             self.model_data[self.model_var]
             if isinstance(self.model_data, xr.Dataset)
@@ -205,6 +226,7 @@ class SpatialOverlayPlot(SpatialPlot):
         self.mappable = renderer.mappable
         lon_o, lat_o = identify_coords(self.obs_data)
         marker_options = {"edgecolors": "k", "s": 30, "label": "Observations"}
+        marker_options.update(flat_marker_kws)
         marker_options.update(obs_kws or {})
         self.observation_artist = self.ax.scatter(
             self.obs_data[lon_o],

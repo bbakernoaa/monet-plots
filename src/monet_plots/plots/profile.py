@@ -4,6 +4,7 @@ import typing as t
 from typing import Any, Union
 
 import numpy as np
+import xarray as xr
 from dask import compute, is_dask_collection
 from matplotlib import pyplot as plt
 
@@ -41,12 +42,12 @@ class ProfilePlot(BasePlot):
         self,
         *,
         data: t.Any = None,
-        var1: np.ndarray = None,
-        var2: np.ndarray = None,
-        z: np.ndarray | None = None,
+        var1: np.ndarray | xr.DataArray | None = None,
+        var2: np.ndarray | xr.DataArray | None = None,
+        z: np.ndarray | xr.DataArray | None = None,
         alt_adjust: float | None = None,
-        x: np.ndarray = None,  # legacy alias
-        y: np.ndarray = None,  # legacy alias
+        x: np.ndarray | xr.DataArray | None = None,  # legacy alias
+        y: np.ndarray | xr.DataArray | None = None,  # legacy alias
         **kwargs: t.Any,
     ) -> None:
         vertical_axis = kwargs.pop("vertical_axis", "auto")
@@ -135,6 +136,7 @@ class VerticalProfilePlot(BasePlot):
             raise ValueError("interquartile_style must be 'shading' or 'box'")
         super().__init__(fig=fig, ax=ax, **kwargs)
         self.data = normalize_data(data)
+        self.df = self.data
         self.obs_col = obs_col
         self.mod_cols = [mod_cols] if isinstance(mod_cols, str) else mod_cols
         self.alt_col = alt_col

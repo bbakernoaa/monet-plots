@@ -197,7 +197,19 @@ class SpatialContourPlot(SpatialPlot):
                     value = value[0]
                 return value
 
-            longitude, latitude = coordinate("LON"), coordinate("LAT")
+            try:
+                longitude, latitude = coordinate("LON"), coordinate("LAT")
+            except (AttributeError, KeyError, TypeError):
+                # Fork fallback: grid objects exposing LAT/LON attributes
+                # (or variables) rather than a ``variables`` mapping.
+                longitude = getattr(self.gridobj, "LON", None)
+                latitude = getattr(self.gridobj, "LAT", None)
+                if longitude is None or latitude is None:
+                    raise
+                while getattr(longitude, "ndim", 0) > 2:
+                    longitude = longitude[0]
+                while getattr(latitude, "ndim", 0) > 2:
+                    latitude = latitude[0]
             field = self.modelvar
         else:
             field = grid_data(self.modelvar, self.lon_coord, self.lat_coord)
@@ -223,6 +235,11 @@ class SpatialContourPlot(SpatialPlot):
             )
             if title:
                 self.ax.set_title(title)
+        # The fork guarded ``tight_layout()`` with ``not hasattr(self,
+        # "_is_facetgrid")``, which is always False after ``__init__``
+        # sets the flag, so it never ran there either. Upstream likewise
+        # relies on the constrained layout engine (set for facet grids)
+        # instead of calling tight_layout on GeoAxes, where it only warns.
         return self.ax
 
     def hvplot(self, **kwargs: Any) -> Any:

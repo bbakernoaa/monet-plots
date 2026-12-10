@@ -1,6 +1,5 @@
 import datetime
 from unittest.mock import MagicMock
-
 import numpy as np
 import pytest
 import xarray as xr

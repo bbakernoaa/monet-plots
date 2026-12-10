@@ -1226,6 +1226,7 @@ __all__ = [
     "compute_frequency_bias",
     "compute_pofd",
     "compute_bias",
+    "compute_binned_quantiles",
     "compute_binned_bias",
     "compute_rmse",
     "compute_mae",

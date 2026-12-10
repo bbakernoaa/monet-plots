@@ -167,6 +167,15 @@ class SpatialBiasScatterPlot(SpatialPlot):
             "s", np.clip(np.abs(values) / top * 100 * self.fact, 12, 300)
         )
         options.setdefault("transform", self.data_crs)
+        # Drop duplicate aliases (fork behaviour) so Matplotlib never sees
+        # both e.g. ``edgecolor`` and ``edgecolors``; the first supplied wins.
+        for aliases in (
+            ("edgecolors", "edgecolor", "ec"),
+            ("linewidths", "linewidth", "lw"),
+        ):
+            present = [key for key in aliases if key in options]
+            for key in present[1:]:
+                options.pop(key)
         if not {"edgecolors", "edgecolor", "ec"} & options.keys():
             options["edgecolors"] = "k"
         if not {"linewidths", "linewidth", "lw"} & options.keys():

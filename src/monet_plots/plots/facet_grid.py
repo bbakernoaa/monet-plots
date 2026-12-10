@@ -396,6 +396,14 @@ class FacetGridPlot(BasePlot):
             self.grid.map(plot_func, *args, **kwargs)
         return self
 
+    def save(self, filename, **kwargs):
+        """Save the facet grid figure to ``filename`` (fork API)."""
+        return super().save(filename, **kwargs)
+
+    def close(self):
+        """Close the facet grid figure (fork API)."""
+        plt.close(self.fig)
+
 
 class SpatialFacetGridPlot(FacetGridPlot):
     """Spatial panels with explicit CRS and scientifically comparable scales.
@@ -509,24 +517,36 @@ class SpatialFacetGridPlot(FacetGridPlot):
                 yield ax, subset, selection
 
     def _set_default_titles(self):
-        if not self.is_xarray:
-            return
-        for annotation in self.grid.row_labels:
-            if annotation is not None and annotation.axes is not None:
-                annotation.remove()
-        self.grid.row_labels = []
+        # Xarray facet grids carry row-label annotations to remove; the
+        # tabular (_TableFacetGrid) backend has none.
+        if self.is_xarray:
+            for annotation in getattr(self.grid, "row_labels", []) or []:
+                if annotation is not None and annotation.axes is not None:
+                    annotation.remove()
+            self.grid.row_labels = []
+        coords = getattr(self.original_data, "coords", {}) or {}
+        data_vars = getattr(self.original_data, "data_vars", {}) or {}
         for ax, _, selection in self._panels():
             parts = []
             for dim, value in selection.items():
                 if dim == "variable" and self._variable_facet:
                     parts.append(variable_label(self.original_data[value]))
                 else:
-                    coord = self.original_data.coords.get(dim)
-                    label = (
-                        coord.attrs.get("long_name", dim) if coord is not None else dim
-                    )
+                    # Fork behaviour: resolve long_name/units from the
+                    # coordinate, falling back to a data variable of the
+                    # same name, and append units not already shown.
+                    target = coords.get(dim) if hasattr(coords, "get") else None
+                    if target is None and hasattr(data_vars, "get"):
+                        target = data_vars.get(dim)
+                    attrs = getattr(target, "attrs", {}) or {}
+                    label = attrs.get("long_name", dim)
                     if isinstance(value, (np.datetime64, pd.Timestamp)):
                         value = pd.Timestamp(value).strftime("%Y-%m-%d %H:%M")
+                    units = attrs.get("units", "")
+                    if units and not any(
+                        token in str(value) for token in (f"({units})", f"[{units}]")
+                    ):
+                        value = f"{value} ({units})"
                     parts.append(f"{label} = {value}")
             ax.set_title(" | ".join(parts))
 
@@ -534,6 +554,8 @@ class SpatialFacetGridPlot(FacetGridPlot):
         """Add features to occupied panels, leaving wrapped empty cells hidden."""
         from .spatial import SpatialPlot
 
+        # Fork behaviour: coastlines are on unless explicitly disabled.
+        kwargs.setdefault("coastlines", True)
         for ax, _, _ in self._panels():
             SpatialPlot(
                 ax=ax,
@@ -543,6 +565,50 @@ class SpatialFacetGridPlot(FacetGridPlot):
                 **kwargs,
             )
         return self
+
+    def _add_shared_colorbar(self, **kwargs):
+        """Add a shared colorbar using the last rendered mappable (fork API).
+
+        ``map_monet`` manages shared/per-panel colorbars itself; this
+        helper is retained for callers that rendered panels through the
+        older ``map_dataframe`` path. A sequence ``levels`` keyword
+        selects the discrete ``colorbar_index`` colorbar, otherwise a
+        regular colorbar is attached to the last mappable.
+        """
+        axes = self.axes
+        mappable = self.mappables[-1] if getattr(self, "mappables", None) else None
+        target_ax = None
+        for ax in reversed(list(axes.flat)):
+            if ax is None or not ax.get_visible():
+                continue
+            if target_ax is None:
+                target_ax = ax
+            if mappable is None and ax.collections:
+                mappable = ax.collections[0]
+            if mappable is None and ax.images:
+                mappable = ax.images[0]
+        if mappable is None or target_ax is None:
+            return None
+        levels = kwargs.get("levels")
+        if (
+            levels is not None
+            and not isinstance(levels, int)
+            and hasattr(levels, "__len__")
+        ):
+            from ..colorbars import colorbar_index
+
+            result = colorbar_index(
+                len(levels) - 1,
+                mappable.get_cmap(),
+                minval=levels[0],
+                maxval=levels[-1],
+                ax=target_ax,
+                label=kwargs.get("label", ""),
+            )
+            return result[0] if isinstance(result, tuple) else result
+        return self.add_colorbar(
+            mappable, ax=target_ax, label=kwargs.get("label", "")
+        )
 
     def plot(self, plotter_class=None, **kwargs):
         """Render using the originating spatial class, or SpatialMeshPlot."""
