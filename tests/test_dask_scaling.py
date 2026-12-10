@@ -111,9 +111,7 @@ def test_windrose_lazy_histogram_matches_eager():
     wd = xr.DataArray(rng.random(shape) * 360, dims=("y", "x"))
     ws = xr.DataArray(rng.random(shape) * 30, dims=("y", "x"))
     eager = Windrose(wd=wd, ws=ws)
-    lazy = Windrose(
-        wd=wd.chunk({"y": 7, "x": 13}), ws=ws.chunk({"y": 29, "x": 3})
-    )
+    lazy = Windrose(wd=wd.chunk({"y": 7, "x": 13}), ws=ws.chunk({"y": 29, "x": 3}))
     for percentage in (False, True):
         h_eager, dir_e, speed_e = eager._compute_windrose_histogram(
             bins=8, rose_bins=4, percentage=percentage

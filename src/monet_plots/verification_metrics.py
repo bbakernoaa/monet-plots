@@ -1217,11 +1217,15 @@ def _radar_metrics_lazy(obs: Any, mod: Any, metrics: List[str]) -> Dict[str, flo
             elif mkey == "E1":
                 denom = float(da.where(finite, da.abs(o - mean_o), 0.0).sum().compute())
                 val = 1.0 - (sad / denom)
-                val = 1.0 if sad == 0 and denom == 0 else (-np.inf if denom == 0 else val)
+                val = (
+                    1.0 if sad == 0 and denom == 0 else (-np.inf if denom == 0 else val)
+                )
                 raw[mkey] = np.clip(val, 0, 1)
             elif mkey == "D1":
                 denom = float(
-                    da.where(finite, (da.abs(m - mean_o) + da.abs(o - mean_o)) ** 2, 0.0)
+                    da.where(
+                        finite, (da.abs(m - mean_o) + da.abs(o - mean_o)) ** 2, 0.0
+                    )
                     .sum()
                     .compute()
                 )
@@ -1235,7 +1239,9 @@ def _radar_metrics_lazy(obs: Any, mod: Any, metrics: List[str]) -> Dict[str, flo
             elif mkey == "KGE":
                 alpha = np.sqrt(var_m) / np.sqrt(var_o)
                 beta = mean_m / mean_o
-                val = 1.0 - np.sqrt((r - 1.0) ** 2 + (alpha - 1.0) ** 2 + (beta - 1.0) ** 2)
+                val = 1.0 - np.sqrt(
+                    (r - 1.0) ** 2 + (alpha - 1.0) ** 2 + (beta - 1.0) ** 2
+                )
                 raw[mkey] = np.clip((val + 1) / 2, 0, 1)
             elif mkey == "CCC":
                 val = 2 * cov / (var_o + var_m + (mean_o - mean_m) ** 2)

@@ -80,7 +80,9 @@ class RankHistogramPlot(BasePlot):
                     labels, counts, n_members, normalize, col_wrap, title, kwargs
                 )
             else:
-                self._plot_lazy_counts(labels, counts, n_members, normalize, title, kwargs)
+                self._plot_lazy_counts(
+                    labels, counts, n_members, normalize, title, kwargs
+                )
             return
 
         df = to_dataframe(data)
@@ -237,9 +239,7 @@ class RankHistogramPlot(BasePlot):
         if group_col is None:
             from dask import delayed
 
-            partials = [
-                delayed(_count_block)(block) for block in ranks.to_delayed()
-            ]
+            partials = [delayed(_count_block)(block) for block in ranks.to_delayed()]
             counts = _tree_sum(partials)
             return [None], counts.reshape(1, num_bins) * repetitions, n_members
 
@@ -277,9 +277,9 @@ class RankHistogramPlot(BasePlot):
             out = np.zeros((n_groups, num_bins), dtype=np.int64)
             if ok.any():
                 flat = group_idx[ok] * num_bins + values[ok].astype(np.int64)
-                out += np.bincount(
-                    flat, minlength=n_groups * num_bins
-                ).reshape(out.shape)
+                out += np.bincount(flat, minlength=n_groups * num_bins).reshape(
+                    out.shape
+                )
             if offset is None:
                 return out
             # First flat (raveled) occurrence of each group in this block,
@@ -353,9 +353,7 @@ class RankHistogramPlot(BasePlot):
             if normalize:
                 ax.yaxis.set_major_formatter(PercentFormatter(1))
 
-    def _plot_lazy_counts(
-        self, labels, counts, n_members, normalize, title, kwargs
-    ):
+    def _plot_lazy_counts(self, labels, counts, n_members, normalize, title, kwargs):
         num_bins = n_members + 1
         total = counts.sum()
         expected = 1.0 / num_bins if normalize else total / num_bins

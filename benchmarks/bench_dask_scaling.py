@@ -64,7 +64,11 @@ def case_metrics() -> dict:
             start = time.perf_counter()
             res.compute()
             export_s = time.perf_counter() - start
-        out[name] = {"call_s": round(call_s, 3), "lazy": lazy, "compute_s": round(export_s, 3)}
+        out[name] = {
+            "call_s": round(call_s, 3),
+            "lazy": lazy,
+            "compute_s": round(export_s, 3),
+        }
     return {"metrics": out, "elements": int(obs.size)}
 
 
@@ -81,7 +85,11 @@ def case_rankhist() -> dict:
     start = time.perf_counter()
     plot.plot(data, rank_col="rank", n_members=20)
     call_s = time.perf_counter() - start
-    return {"call_s": round(call_s, 3), "export_s": round(savefig(plot.fig), 3), "elements": int(data.size)}
+    return {
+        "call_s": round(call_s, 3),
+        "export_s": round(savefig(plot.fig), 3),
+        "elements": int(data.size),
+    }
 
 
 def case_reliability() -> dict:
@@ -99,7 +107,11 @@ def case_reliability() -> dict:
     start = time.perf_counter()
     plot.plot(ds, forecasts_col="prob", observations_col="obs")
     call_s = time.perf_counter() - start
-    return {"call_s": round(call_s, 3), "export_s": round(savefig(plot.fig), 3), "elements": int(ds["prob"].size)}
+    return {
+        "call_s": round(call_s, 3),
+        "export_s": round(savefig(plot.fig), 3),
+        "elements": int(ds["prob"].size),
+    }
 
 
 def case_windrose() -> dict:
@@ -116,20 +128,26 @@ def case_windrose() -> dict:
     start = time.perf_counter()
     plot.plot()
     call_s = time.perf_counter() - start
-    return {"call_s": round(call_s, 3), "export_s": round(savefig(plot.fig), 3), "elements": int(ws.size)}
+    return {
+        "call_s": round(call_s, 3),
+        "export_s": round(savefig(plot.fig), 3),
+        "elements": int(ws.size),
+    }
 
 
 def case_binned_quantiles() -> dict:
     import dask.array as da
     import xarray as xr
 
-    from monet_plots.verification_metrics import compute_binned_quantiles
     from monet_plots.plot_utils import is_lazy
+    from monet_plots.verification_metrics import compute_binned_quantiles
 
     rng = da.random.default_rng(4)
     shape, chunks = (100, 100, 1000), (10, 100, 1000)  # 10M
     data = xr.DataArray(rng.random(shape, chunks=chunks) * 300, dims=("t", "y", "x"))
-    bin_data = xr.DataArray(rng.random(shape, chunks=chunks) * 1000, dims=("t", "y", "x"))
+    bin_data = xr.DataArray(
+        rng.random(shape, chunks=chunks) * 1000, dims=("t", "y", "x")
+    )
     start = time.perf_counter()
     res = compute_binned_quantiles(data, bin_data, bins=10)
     call_s = time.perf_counter() - start
@@ -147,8 +165,8 @@ def case_radar() -> dict:
     import dask.array as da
     import xarray as xr
 
-    from monet_plots.verification_metrics import compute_radar_metrics
     from monet_plots.plot_utils import is_lazy
+    from monet_plots.verification_metrics import compute_radar_metrics
 
     rng = da.random.default_rng(5)
     shape, chunks = (100, 100, 1000), (10, 100, 1000)  # 10M
@@ -163,7 +181,12 @@ def case_radar() -> dict:
         start = time.perf_counter()
         res.compute()
         export_s = time.perf_counter() - start
-    return {"call_s": round(call_s, 3), "lazy_result": lazy, "compute_s": round(export_s, 3), "elements": int(obs.size)}
+    return {
+        "call_s": round(call_s, 3),
+        "lazy_result": lazy,
+        "compute_s": round(export_s, 3),
+        "elements": int(obs.size),
+    }
 
 
 def case_spatial_imshow() -> dict:
@@ -185,7 +208,11 @@ def case_spatial_imshow() -> dict:
     start = time.perf_counter()
     plot.plot(coastlines=False)
     call_s = time.perf_counter() - start
-    return {"call_s": round(call_s, 3), "export_s": round(savefig(plot.fig), 3), "elements": int(field.size)}
+    return {
+        "call_s": round(call_s, 3),
+        "export_s": round(savefig(plot.fig), 3),
+        "elements": int(field.size),
+    }
 
 
 CASES = {
